@@ -786,7 +786,9 @@ impl Render for Pin {
                             s.zoom_to(1., e.position, w, cx)
                         }),
                     )
-                    .on_mouse_down(
+                    // Let the WM finish activating an unfocused pin before
+                    // its popup takes focus. A press still owns an X11 grab.
+                    .on_mouse_up(
                         MouseButton::Right,
                         cx.listener(|s, _, w, cx| s.run("more", w, cx)),
                     ),
@@ -846,24 +848,8 @@ impl Render for Pin {
                 },
             )))
             .id("pin-body");
-        let edge = if self.locked {
-            0xe18a41
-        } else if self.pass {
-            0x75ecbe
-        } else if self.above {
-            0x14bd9c
-        } else {
-            0x71838e
-        };
-        if !transparent || full {
-            root = root.child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .border_1()
-                    .border_color(rgb(edge)),
-            );
-        }
+        // Keep all image edges intact. Pin state is shown in the toolbar
+        // and context menu, never painted over the outer rows of pixels.
         if self.pass {
             root = root.child(
                 row()

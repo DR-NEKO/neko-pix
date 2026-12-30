@@ -15,6 +15,21 @@ xdotool key 2
 pin=$(wait_arm '^贴图 · NekoPix$')
 wait_pixels "$pin" pin 'p{218,119}.r>.9&&p{218,119}.g<.5'
 xprop -id "$pin" _NET_WM_STATE |grep -q _NET_WM_STATE_ABOVE
+xdotool mousemove --window "$pin" 210 161 sleep .25 click 3
+menu=$(wait_arm '^贴图操作 · NekoPix$')
+for i in {1..100};do
+    if [[ $(xdotool getwindowfocus -f) == "$((menu))" ]];then break;fi
+    sleep .3
+done
+sleep .8
+[[ $(xdotool getwindowfocus -f) == "$((menu))" ]]
+xdotool key Escape
+for i in {1..80};do
+    if [[ $(xdotool getwindowfocus -f) == "$((pin))" ]];then break;fi
+    sleep .25
+done
+[[ $(xdotool getwindowfocus -f) == "$((pin))" ]]
+echo 'OK  ARM64 pin menu stays open and Escape restores pin focus'
 xdotool key ctrl+shift+s
 wait_for_file png
 images=("$folder"/*.png)

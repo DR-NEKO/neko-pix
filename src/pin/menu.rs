@@ -109,10 +109,27 @@ pub(super) fn open(s: &Pin, win: &Window, cx: &mut App) {
                 d.focus(id)
             });
             cx.new(|cx: &mut Context<Menu>| {
-                cx.observe_window_activation(win, |_, w, _| {
-                    if !w.is_window_active() {
-                        w.remove_window()
+                cx.observe_window_activation(win, move |_, w, cx| {
+                    if w.is_window_active() {
+                        return;
                     }
+                    // X11 also reports FocusOut during temporary grabs and
+                    // WM activation. Only dismiss if focus actually left the
+                    // popup after the focus events have settled. Never refocus
+                    // on blur: a real outside click must keep its new target.
+                    cx.spawn_in(w, async move |weak, cx| {
+                        cx.background_executor()
+                            .timer(std::time::Duration::from_millis(75))
+                            .await;
+                        let _ = weak.update_in(cx, |_, w, cx| {
+                            if !w.is_window_active()
+                                && cx.global::<Core>().desktop.focused() != Some(id)
+                            {
+                                w.remove_window();
+                            }
+                        });
+                    })
+                    .detach();
                 })
                 .detach();
                 let focus = cx.focus_handle();
@@ -136,6 +153,18 @@ pub(super) fn open(s: &Pin, win: &Window, cx: &mut App) {
     .detach()
 }
 impl Menu {
+    fn dismiss(&self, win: &mut Window, cx: &mut Context<Self>) {
+        // Closing an override-redirect menu can leave X focus at the root.
+        // Return keyboard shortcuts to the pin on an explicit dismissal.
+        let desk = &cx.global::<Core>().desktop;
+        if desk.focused() == Some(native_id(win))
+            && let Ok(pin) = self.owner.read(cx)
+            && !pin.hidden
+        {
+            desk.focus(pin.id);
+        }
+        win.remove_window();
+    }
     fn send(&mut self, key: &'static str, win: &mut Window, cx: &mut Context<Self>) {
         if key == "destroy" && !self.confirm {
             self.confirm = true;
@@ -164,9 +193,9 @@ impl Render for Menu {
             .shadow_none()
             .font_family(crate::ui::font(cx))
             .track_focus(&self.focus)
-            .on_key_down(cx.listener(|_, e: &KeyDownEvent, w, _| {
+            .on_key_down(cx.listener(|s, e: &KeyDownEvent, w, cx| {
                 if e.keystroke.key == "escape" {
-                    w.remove_window()
+                    s.dismiss(w, cx)
                 }
             }))
             .child(
@@ -174,7 +203,8 @@ impl Render for Menu {
                     .pl(px(8.))
                     .child(spacer())
                     .child(
-                        action("dismiss", "close", "", false).on_click(|_, w, _| w.remove_window()),
+                        action("dismiss", "close", "", false)
+                            .on_click(cx.listener(|s, _, w, cx| s.dismiss(w, cx))),
                     ),
             );
         if self.confirm {
