@@ -167,6 +167,7 @@ struct Core {
     font: SharedString,
     info: String,
     screenshot_pending: bool,
+    panel_closed_at: Option<std::time::Instant>,
     #[cfg(target_env = "gnu")]
     release_pages: Option<Task<()>>,
 }
@@ -442,32 +443,32 @@ fn command(cmd: Command, cx: &mut App) {
 fn capture_after_hide(spec: Capture, refresh: bool, cx: &mut App) {
     // X11 UnmapNotify only acknowledges the client. A reparenting WM
     // still has to remove its frame and expose the underlying windows.
-    // Background hotkeys have no windows to retire and take no delay.
-    let delay = if !refresh {
-        0
-    } else if cx.global::<Core>().desktop.composited() {
-        140
+    // Esc and a capture hotkey can arrive in the same event burst. In
+    // that case the panel is already gone from GPUI but still on X11.
+    let core = cx.global::<Core>();
+    let elapsed = if refresh {
+        Duration::ZERO
     } else {
-        48
+        core.panel_closed_at.map_or(Duration::MAX, |t| t.elapsed())
+    };
+    let delay = if elapsed >= Duration::from_millis(140) {
+        Duration::ZERO
+    } else {
+        let settle = if core.desktop.composited() { 140 } else { 48 };
+        Duration::from_millis(settle).saturating_sub(elapsed)
     };
     cx.spawn(async move |cx| {
-        if delay > 0 {
-            cx.background_executor()
-                .timer(Duration::from_millis(delay))
-                .await;
+        if !delay.is_zero() {
+            cx.background_executor().timer(delay).await;
         }
         cx.update(|cx| {
-            let desktop = &cx.global::<Core>().desktop;
             let with_cursor = spec.pointer.unwrap_or(cx.global::<prefs::Prefs>().pointer);
-            match desktop.screenshot(with_cursor) {
-                Ok(img) => editor::open(img, spec, cx),
-                Err(e) => {
-                    cx.global_mut::<Core>().screenshot_pending = false;
-                    if spec.joining {
-                        collage::resume(cx)
-                    }
-                    report(format!("{e:#}"), cx)
+            if let Err(e) = editor::open(spec, with_cursor, cx) {
+                cx.global_mut::<Core>().screenshot_pending = false;
+                if spec.joining {
+                    collage::resume(cx)
                 }
+                report(format!("{e:#}"), cx)
             }
         })
     })
@@ -681,6 +682,21 @@ fn primary(cmd: &Command) -> Result<Option<UnixDatagram>> {
     Ok(Some(UnixDatagram::bind(path)?))
 }
 
+// Debounce bursts of screenshot/pin windows. Dropping the task cancels
+// the pending trim, and the UI thread never walks allocator arenas itself.
+#[cfg(target_env = "gnu")]
+fn reclaim_after_idle(cx: &mut App) {
+    let pause = cx.background_executor().timer(Duration::from_millis(480));
+    let task = cx.background_executor().spawn(async move {
+        pause.await;
+        // SAFETY: glibc only releases free allocator pages and is thread-safe.
+        unsafe {
+            libc::malloc_trim(0);
+        }
+    });
+    cx.global_mut::<Core>().release_pages = Some(task);
+}
+
 struct Diagnostics;
 impl log::Log for Diagnostics {
     fn enabled(&self, meta: &log::Metadata) -> bool {
@@ -757,6 +773,7 @@ fn main() -> Result<()> {
                 font: font.into(),
                 info: String::new(),
                 screenshot_pending: false,
+                panel_closed_at: None,
                 #[cfg(target_env = "gnu")]
                 release_pages: None,
             };
@@ -787,6 +804,13 @@ fn main() -> Result<()> {
             ui::set_theme(preferences.theme, cx);
             cx.set_global(preferences);
             cx.set_global(core);
+            #[cfg(target_env = "gnu")]
+            cx.on_window_closed(|cx, _| {
+                if cx.windows().is_empty() {
+                    reclaim_after_idle(cx)
+                }
+            })
+            .detach();
             pin::session::init(cx);
             cx.spawn(async move |cx| {
                 while let Ok(cmd) = rx.recv().await {

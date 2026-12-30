@@ -110,6 +110,7 @@ pub struct Editor {
     last_look: Option<crate::frame::Style>,
     fields: Fields,
     ratio: Option<Pos>,
+    draft_ratio: Option<Pos>,
     format: Format,
     template: String,
     hover: HoverHint,
@@ -159,9 +160,30 @@ impl View {
         (x, y, r.w as f32 * self.scale, r.h as f32 * self.scale)
     }
 }
-pub fn open(img: RgbaImage, spec: Capture, cx: &mut App) {
-    let targets = Targets::new(&cx.global::<Core>().desktop);
-    launch(Document::new(img), targets, None, spec, None, None, cx)
+use crate::xdesktop::first_frame::{Frozen, Preview};
+
+enum Source {
+    Ready(Box<Document>),
+    Snapshot(Frozen),
+}
+
+pub fn open(spec: Capture, with_cursor: bool, cx: &mut App) -> anyhow::Result<()> {
+    let d = &cx.global::<Core>().desktop;
+    let source = if !with_cursor
+        && !spec.screen
+        && spec.initial.is_none()
+        && !spec.immediate
+        && std::env::var_os("NEKOPIX_NO_PREVIEW").is_none()
+        && std::env::var_os("NEKOPIX_NO_PIXMAP").is_none()
+        && let Ok(frame) = Frozen::capture(d)
+    {
+        Source::Snapshot(frame)
+    } else {
+        Source::Ready(Box::new(Document::new(d.screenshot(with_cursor)?)))
+    };
+    let targets = Targets::new(d);
+    launch(source, targets, None, spec, None, None, cx);
+    Ok(())
 }
 pub fn busy(cx: &App) -> bool {
     crate::find_window::<Editor>(cx).is_some()
@@ -178,7 +200,15 @@ pub fn edit(doc: Document, owner: WindowHandle<Pin>, cx: &mut App) {
         private: doc.meta.private,
         ..Default::default()
     };
-    launch(doc, Targets::default(), Some(owner), spec, None, None, cx)
+    launch(
+        Source::Ready(Box::new(doc)),
+        Targets::default(),
+        Some(owner),
+        spec,
+        None,
+        None,
+        cx,
+    )
 }
 /// Keep the original frozen screen and editable marks in memory only
 /// while the review window is open. The OCR worker receives flat pixels.
@@ -193,7 +223,7 @@ impl Resume {
     pub fn restore(self, cx: &mut App) {
         cx.global_mut::<Core>().screenshot_pending = true;
         launch(
-            self.doc,
+            Source::Ready(Box::new(self.doc)),
             self.targets,
             self.owner,
             self.spec,
@@ -222,7 +252,7 @@ pub fn record_area(previous: crate::media::Request, cx: &mut App) {
                         ..Default::default()
                     };
                     launch(
-                        Document::new(img),
+                        Source::Ready(Box::new(Document::new(img))),
                         targets,
                         None,
                         spec,
@@ -241,7 +271,7 @@ pub fn record_area(previous: crate::media::Request, cx: &mut App) {
     .detach()
 }
 fn launch(
-    doc: Document,
+    source: Source,
     targets: Targets,
     owner: Option<WindowHandle<Pin>>,
     spec: Capture,
@@ -256,7 +286,10 @@ fn launch(
     let desktop = &cx.global::<Core>().desktop;
     let (w, h) = desktop.size();
     let pointer = desktop.pointer();
-    let area = Rect::of(&doc.base);
+    let area = match &source {
+        Source::Ready(doc) => Rect::of(&doc.base),
+        Source::Snapshot(frame) => frame.area(),
+    };
     let selected = if owner.is_some() {
         Some(spec.initial.unwrap_or(area))
     } else if spec.screen {
@@ -272,9 +305,9 @@ fn launch(
         && spec.immediate
     {
         cx.global_mut::<Core>().screenshot_pending = false;
-        if let Some(sel) = selected {
+        if let (Some(sel), Source::Ready(doc)) = (selected, source) {
             let mut data = if sel == area {
-                doc
+                *doc
             } else {
                 Document::new(sel.crop(&doc.base))
             };
@@ -288,13 +321,16 @@ fn launch(
         return;
     }
     let prefs = cx.global::<Prefs>().clone();
-    let texture = texture_ref(&doc.base);
+    let preview = match &source {
+        Source::Ready(doc) => Preview::Texture(texture_ref(&doc.base)),
+        Source::Snapshot(frame) => Preview::from(frame),
+    };
     let mut opts = options(at(0., 0., w as f32, h as f32), true);
     // Never present the unmarked base of an edited or masked document.
     let initial = if owner.is_none()
         && selected.is_none()
         && cut.is_none()
-        && doc.marks.is_empty()
+        && !matches!(&source, Source::Ready(doc) if !doc.marks.is_empty())
         && area.w == w
         && area.h == h
         && w.max(h) <= 8192
@@ -302,7 +338,7 @@ fn launch(
     {
         opts.app_id = Some(crate::xdesktop::first_frame::ID.into());
         Some(crate::xdesktop::first_frame::prepare(
-            texture.clone(),
+            preview.clone(),
             targets.current(pointer, area),
             prefs.accent,
             prefs.dim,
@@ -311,6 +347,24 @@ fn launch(
         None
     };
     let win = cx.open_window(opts, move |win, cx| {
+        let (doc, texture) = match (source, preview) {
+            (Source::Ready(doc), Preview::Texture(tex)) => (*doc, tex),
+            (Source::Snapshot(frame), _) => {
+                // Read only the original pixmap, even if the desktop changed
+                // during renderer creation. Never sample our own window.
+                let image = match frame.pixels(&cx.global::<Core>().desktop) {
+                    Ok(img) => img,
+                    Err(err) => {
+                        win.remove_window();
+                        cx.defer(move |cx| crate::report(format!("读取桌面失败  {err}"), cx));
+                        RgbaImage::new(1, 1)
+                    }
+                };
+                let texture = texture_ref(&image);
+                (Document::new(image), texture)
+            }
+            _ => unreachable!("preview belongs to its source"),
+        };
         win.set_window_title("截图 · NekoPix");
         let id = native_id(win);
         let d = &cx.global::<Core>().desktop;
@@ -331,22 +385,9 @@ fn launch(
                 if let Some(mut studio) = this.beauty.take() {
                     studio.release(cx)
                 }
-                // During a burst of captures keep reusable allocations. Return
-                // unused allocator pages after the last large surface retires.
                 #[cfg(target_env = "gnu")]
                 if this.base.len() >= 2 * 1024 * 1024 {
-                    let pause = cx
-                        .background_executor()
-                        .timer(std::time::Duration::from_millis(480));
-                    let task = cx.background_executor().spawn(async move {
-                        pause.await;
-                        // SAFETY: glibc's malloc_trim is thread-safe and only
-                        // releases unallocated pages. No app buffers are passed.
-                        unsafe {
-                            libc::malloc_trim(0);
-                        }
-                    });
-                    cx.global_mut::<Core>().release_pages = Some(task);
+                    crate::reclaim_after_idle(cx);
                 }
                 cx.drop_image(this.texture.clone(), None);
                 if let Some((_, img)) = this.patch.take() {
@@ -382,6 +423,7 @@ fn launch(
                 codes: None,
                 fields: Fields::default(),
                 ratio: None,
+                draft_ratio: None,
                 hover: HoverHint::default(),
                 picker: None,
                 scale: 1.,

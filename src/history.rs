@@ -272,6 +272,15 @@ impl History {
             }
             self.entries
                 .retain(|r| r.flat.is_some() || r.kind == Kind::Area);
+            // A disk-only record can have an editable undo snapshot. Once
+            // its entry is gone, that snapshot is unreachable from restore().
+            if self
+                .last_pin
+                .as_ref()
+                .is_some_and(|(id, _)| !self.entries.iter().any(|r| r.id == *id))
+            {
+                self.last_pin = None;
+            }
             self.flush();
         }
         self.trim();
@@ -293,6 +302,37 @@ impl History {
         self.entries.push_front(r);
         self.trim()
     }
+
+    // Alternate captures of several windows and recently closed pins often
+    // have identical pixels. Share the allocation, never the record or its
+    // metadata. Do not fetch evicted records from disk on the capture path.
+    fn shared_pixels(&self, image: Arc<RgbaImage>) -> Arc<RgbaImage> {
+        let resident = self.entries.iter().filter_map(|r| r.flat.as_ref());
+        if resident.clone().any(|old| Arc::ptr_eq(old, &image)) {
+            return image;
+        }
+        // Bound worst-case comparisons on near-identical frames. Samples
+        // can reject a candidate, but only full equality can accept one.
+        let comparisons = (16 * 1024 * 1024 / image.len().max(1)).clamp(1, 32);
+        let pixels = image.as_chunks::<4>().0;
+        let stride = (pixels.len() / 31).max(1);
+        for old in resident
+            .filter(|old| old.dimensions() == image.dimensions() && old.len() == image.len())
+            .filter(|old| {
+                let other = old.as_chunks::<4>().0;
+                (0..pixels.len())
+                    .step_by(stride)
+                    .all(|i| pixels[i] == other[i])
+            })
+            .take(comparisons)
+        {
+            if old.as_ref() == image.as_ref() {
+                return old.clone();
+            }
+        }
+        image
+    }
+
     pub fn capture(&mut self, meta: &Meta, area: Option<Rect>, flat: Option<Arc<RgbaImage>>) {
         if !self.prefs.remember || meta.private {
             return;
@@ -309,16 +349,7 @@ impl History {
             self.push(Record::new(Kind::Area, meta.family, Some(area), None));
         }
         if let Some(image) = flat {
-            // Repeated captures still have distinct timestamps and deletion
-            // semantics. Share only identical pixels already resident in RAM.
-            let image = self
-                .entries
-                .iter()
-                .find(|r| r.kind == Kind::Image)
-                .and_then(|r| r.flat.as_ref())
-                .filter(|old| old.as_ref() == image.as_ref())
-                .cloned()
-                .unwrap_or(image);
+            let image = self.shared_pixels(image);
             self.push(Record::new(Kind::Image, meta.family, area, Some(image)))
         }
     }
@@ -326,8 +357,13 @@ impl History {
         if !self.prefs.remember || doc.meta.private {
             return;
         }
-        let r = Record::new(Kind::Closed, doc.meta.family, None, Some(doc.flat()));
-        self.last_pin = Some((r.id, doc.clone()));
+        let flat = self.shared_pixels(doc.flat());
+        let mut editable = doc.clone();
+        if editable.marks.is_empty() {
+            editable.base = flat.clone();
+        }
+        let r = Record::new(Kind::Closed, doc.meta.family, None, Some(flat));
+        self.last_pin = Some((r.id, editable));
         self.push(r)
     }
     pub fn restore(&mut self) -> Result<Document> {
@@ -527,6 +563,67 @@ mod tests {
         h.remove(ids[2]);
         assert!(Arc::ptr_eq(&h.pixels(ids[1]).unwrap(), &a));
     }
+    #[test]
+    fn alternating_captures_compare_unsampled_pixels_and_keep_separate_families() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut h = History::empty(tmp.path().to_owned(), &Prefs::default());
+        let original = shot();
+        let first = original.flat();
+        let mut second = (*first).clone();
+        second.get_pixel_mut(1, 0)[3] ^= 1;
+        let second = Arc::new(second);
+        h.capture(&original.meta, None, Some(first.clone()));
+        h.capture(&original.meta, None, Some(second.clone()));
+        let other = Meta::default();
+        h.capture(&other, None, Some(Arc::new((*first).clone())));
+        assert!(Arc::ptr_eq(&h.pixels(h.entries[0].id).unwrap(), &first));
+        assert!(Arc::ptr_eq(&h.pixels(h.entries[1].id).unwrap(), &second));
+        h.destroy(original.meta.family);
+        assert_eq!(h.entries.len(), 1);
+        assert_eq!(h.entries[0].family, other.family);
+        assert!(Arc::ptr_eq(&h.pixels(h.entries[0].id).unwrap(), &first));
+    }
+
+    #[test]
+    fn closed_pins_reuse_pixels_without_flattening_the_editable_document() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut h = History::empty(tmp.path().to_owned(), &Prefs::default());
+        let doc = shot();
+        let flat = doc.flat();
+        h.capture(&doc.meta, None, Some(flat.clone()));
+        h.closed(&doc);
+        assert!(Arc::ptr_eq(&h.pixels(h.entries[0].id).unwrap(), &flat));
+        let restored = h.restore().unwrap();
+        assert!(Arc::ptr_eq(&restored.base, &doc.base));
+        assert_eq!(restored.marks.len(), 1);
+
+        let plain = Document::new((*flat).clone());
+        let original = Arc::downgrade(&plain.base);
+        h.closed(&plain);
+        drop(plain);
+        assert!(original.upgrade().is_none());
+        assert!(Arc::ptr_eq(&h.restore().unwrap().base, &flat));
+    }
+
+    #[test]
+    fn disabling_persistence_releases_an_evicted_editable_snapshot() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut opts = Prefs {
+            persist_history: true,
+            ..Default::default()
+        };
+        let mut h = History::empty(tmp.path().to_owned(), &opts);
+        let doc = shot();
+        let original = Arc::downgrade(&doc.base);
+        h.closed(&doc);
+        drop(doc);
+        h.entries[0].flat = None; // Simulate the in-memory quota evicting this image.
+        opts.persist_history = false;
+        h.configure(&opts);
+        assert!(h.entries.is_empty());
+        assert!(original.upgrade().is_none());
+    }
+
     #[test]
     fn flattened_history_recovers_and_clears_every_owned_file() {
         let dir = tempfile::tempdir().unwrap();

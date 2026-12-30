@@ -50,15 +50,33 @@ impl Editor {
             self.marked = Some(texture(preview))
         }
     }
+    // Popups following the pointer belong to that monitor, even when
+    // the selected rectangle is anchored on a different one.
+    fn monitor_at(&self, v: View, p: Pos) -> (f32, f32, f32, f32) {
+        if self.owner.is_none() && self.targets.screens.len() > 1 {
+            v.rect(self.targets.monitor(p, self.area()))
+        } else {
+            (0., 0., v.w, v.h)
+        }
+    }
     fn lens(&self, v: View) -> Div {
         let (x, y) = self.pointer;
         let (mx, my) = v.pos((x, y));
-        let left = if mx + 217. > v.w { mx - 214. } else { mx + 18. };
-        let top = if my + 199. > v.h { my - 194. } else { my + 18. };
+        let (sx, sy, sw, sh) = self.monitor_at(v, self.pointer);
+        let left = if mx + 217. > sx + sw {
+            mx - 214.
+        } else {
+            mx + 18.
+        };
+        let top = if my + 199. > sy + sh {
+            my - 194.
+        } else {
+            my + 18.
+        };
         let mut lens = div()
             .absolute()
-            .left(px(left.max(2.)))
-            .top(px(top.max(2.)))
+            .left(px(left.clamp(sx + 2., (sx + sw - 197.).max(sx + 2.))))
+            .top(px(top.clamp(sy + 2., (sy + sh - 180.).max(sy + 2.))))
             .w(px(195.))
             .bg(rgb(0x152332))
             .rounded(px(10.))
@@ -172,7 +190,29 @@ impl Editor {
         nodes
     }
     fn size_tag(&self, v: View, r: Rect, cx: &Context<Self>) -> Div {
-        let (x, y, _, _) = v.rect(r);
+        let ((sx, sy), v, (x, y, w, h)) = self.selection_bounds(v, r);
+        let tag_width = if self.probe.found { 360. } else { 275. };
+        let mut left = x.clamp(6., (v.w - tag_width).max(6.));
+        let mut top = if y >= 38. { y - 36. } else { y + 9. };
+        if self.selected.is_some() && self.drag.is_none() && y >= 38. {
+            let (_, bw, bh, _) = self.toolbar_size(v.w, cx.global::<Prefs>());
+            let toolbar_x = (x + w - bw).clamp(6., (v.w - bw - 6.).max(6.));
+            // At the bottom edge the toolbar moves above the selection.
+            // Keep the clickable dimensions and QR action out of its way.
+            if y + h + bh + 17. > v.h && y >= bh + 17. && left + tag_width > toolbar_x {
+                if y + h + 42. <= v.h {
+                    top = y + h + 8.;
+                } else if x + w + tag_width + 16. <= v.w {
+                    left = x + w + 10.;
+                    top = y;
+                } else if x >= tag_width + 16. {
+                    left = x - tag_width - 10.;
+                    top = y;
+                } else {
+                    top = y + 9.;
+                }
+            }
+        }
         let mut tag = badge()
             .child(
                 div()
@@ -203,11 +243,8 @@ impl Editor {
         let mut outer = row()
             .gap(px(5.))
             .absolute()
-            .left(px(x.clamp(
-                6.,
-                (v.w - if self.probe.found { 360. } else { 275. }).max(6.),
-            )))
-            .top(px(if y >= 38. { y - 36. } else { y + 9. }));
+            .left(px(sx + left))
+            .top(px(sy + top.min((v.h - 32.).max(0.))));
         if self.selected.is_some() && self.drag.is_none() {
             outer = outer.child(
                 tag.id("adjust-size")
@@ -364,7 +401,9 @@ impl Render for Editor {
             return root.child(self.beauty_view(v, cx));
         }
         if let Some(entry) = &self.entry {
-            let at = v.pos((r.x + entry.at.0, r.y + entry.at.1));
+            let anchor = (r.x + entry.at.0, r.y + entry.at.1);
+            let at = v.pos(anchor);
+            let (sx, sy, sw, sh) = self.monitor_at(v, anchor);
             root = root.child(
                 card()
                     .absolute()
@@ -372,8 +411,8 @@ impl Render for Editor {
                     .gap(px(7.))
                     .occlude()
                     .w(px(362.))
-                    .left(px(at.0.clamp(6., (v.w - 368.).max(6.))))
-                    .top(px(at.1.clamp(6., (v.h - 196.).max(6.))))
+                    .left(px(at.0.clamp(sx + 6., sx + (sw - 368.).max(6.))))
+                    .top(px(at.1.clamp(sy + 6., sy + (sh - 196.).max(6.))))
                     .child(entry.input.clone())
                     .child(
                         row()

@@ -57,9 +57,9 @@ sync(d, 0)
 
 
 def samples():
-    image = get(d, root, x - 1, y + 73, 3, 1, ~0, 2)
+    image = get(d, root, x - 1, y + 73, 10, 1, ~0, 2)
     assert image
-    result = tuple(pixel(image, col, 0) & 0xffffff for col in range(3))
+    result = tuple(pixel(image, col, 0) & 0xffffff for col in (0,1,9))
     destroy(image)
     return result
 
@@ -110,12 +110,14 @@ assert before[1] == background
 count = int(os.getenv("NPIX_BENCH_N", "20"))
 assert 2 <= count <= 100
 bench = {"screen": [width, height], "cycles": count, "before_MiB": mem()}
+fd_dir = Path("/proc") / pid / "fd"
+bench["fds_before"] = len(list(fd_dir.iterdir()))
 visible, closed = [], []
 for i in range(count + 1):
     # A stale selection cannot satisfy the clipboard assertion.
     subprocess.run(["xclip", "-selection", "clipboard", "-i"], input=b"reset",
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
-    shown = until(stroke(one), lambda rgb: 0x2ED6B9 in rgb[:2])
+    shown = until(stroke(one), lambda rgb: 0x2ED6B9 in rgb[:2] and rgb[2] == background)
     if i == 0:
         bench["first_ms"] = shown
         bench["open_MiB"] = mem()
@@ -143,5 +145,6 @@ begin = stat()
 time.sleep(1)
 bench["idle_cpu_one_core_pct"] = round(100 * (stat() - begin), 1)
 bench["idle_MiB"] = mem()
+bench["fds_idle"] = len(list(fd_dir.iterdir()))
 print(json.dumps(bench), flush=True)
 (out / "latency.json").write_text(json.dumps(bench, indent=2) + "\n")

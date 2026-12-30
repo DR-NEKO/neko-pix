@@ -1,0 +1,394 @@
+{
+  "0.9.1": {
+    "Openbox": {
+      "screen": [
+        1920,
+        1080
+      ],
+      "cycles": 20,
+      "before_MiB": {
+        "VmHWM": 165.6,
+        "VmRSS": 160.6,
+        "RssAnon": 59.9
+      },
+      "fds_before": 28,
+      "first_ms": 53.97,
+      "open_MiB": {
+        "VmHWM": 176.6,
+        "VmRSS": 176.1,
+        "RssAnon": 75.3
+      },
+      "visible_ms": {
+        "median": 30.25,
+        "p95": 39.79,
+        "max": 43.75
+      },
+      "close_ms": {
+        "median": 45.5,
+        "p95": 62.22,
+        "max": 62.28
+      },
+      "after_MiB": {
+        "VmHWM": 212.7,
+        "VmRSS": 210.7,
+        "RssAnon": 109.5
+      },
+      "idle_cpu_one_core_pct": 0.0,
+      "idle_MiB": {
+        "VmHWM": 212.7,
+        "VmRSS": 145.1,
+        "RssAnon": 43.9
+      },
+      "fds_idle": 28
+    },
+    "GNOME 42": {
+      "screen": [
+        1920,
+        1080
+      ],
+      "cycles": 20,
+      "before_MiB": {
+        "VmHWM": 162.8,
+        "VmRSS": 157.8,
+        "RssAnon": 59.1
+      },
+      "fds_before": 27,
+      "first_ms": 90.05,
+      "open_MiB": {
+        "VmHWM": 199.1,
+        "VmRSS": 199.1,
+        "RssAnon": 100.1
+      },
+      "visible_ms": {
+        "median": 65.47,
+        "p95": 74.42,
+        "max": 75.7
+      },
+      "close_ms": {
+        "median": 69.7,
+        "p95": 90.84,
+        "max": 148.71
+      },
+      "after_MiB": {
+        "VmHWM": 252.0,
+        "VmRSS": 252.0,
+        "RssAnon": 152.7
+      },
+      "idle_cpu_one_core_pct": 0.0,
+      "idle_MiB": {
+        "VmHWM": 252.0,
+        "VmRSS": 163.7,
+        "RssAnon": 64.3
+      },
+      "fds_idle": 27
+    },
+    "alternating_history_MiB": {
+      "0": {
+        "RSS": 160.6,
+        "anonymous": 60.3,
+        "peak": 165.6
+      },
+      "1": {
+        "RSS": 196.4,
+        "anonymous": 93.8,
+        "peak": 196.4
+      },
+      "2": {
+        "RSS": 161.0,
+        "anonymous": 58.4,
+        "peak": 200.4
+      },
+      "3": {
+        "RSS": 209.6,
+        "anonymous": 107.0,
+        "peak": 209.6
+      },
+      "4": {
+        "RSS": 206.6,
+        "anonymous": 104.0,
+        "peak": 209.6
+      },
+      "5": {
+        "RSS": 170.5,
+        "anonymous": 68.0,
+        "peak": 211.2
+      },
+      "6": {
+        "RSS": 214.9,
+        "anonymous": 112.3,
+        "peak": 215.0
+      },
+      "7": {
+        "RSS": 220.7,
+        "anonymous": 118.1,
+        "peak": 220.7
+      },
+      "8": {
+        "RSS": 221.5,
+        "anonymous": 119.0,
+        "peak": 221.7
+      },
+      "9": {
+        "RSS": 225.1,
+        "anonymous": 122.5,
+        "peak": 225.1
+      },
+      "10": {
+        "RSS": 234.6,
+        "anonymous": 132.0,
+        "peak": 234.6
+      },
+      "11": {
+        "RSS": 224.0,
+        "anonymous": 121.5,
+        "peak": 234.6
+      },
+      "12": {
+        "RSS": 237.6,
+        "anonymous": 135.1,
+        "peak": 237.6
+      },
+      "13": {
+        "RSS": 196.4,
+        "anonymous": 93.9,
+        "peak": 238.4
+      },
+      "14": {
+        "RSS": 203.8,
+        "anonymous": 101.3,
+        "peak": 241.3
+      },
+      "15": {
+        "RSS": 251.3,
+        "anonymous": 148.8,
+        "peak": 251.3
+      },
+      "16": {
+        "RSS": 247.5,
+        "anonymous": 145.0,
+        "peak": 251.3
+      },
+      "17": {
+        "RSS": 217.6,
+        "anonymous": 115.1,
+        "peak": 256.7
+      },
+      "18": {
+        "RSS": 255.5,
+        "anonymous": 153.0,
+        "peak": 256.7
+      },
+      "19": {
+        "RSS": 264.1,
+        "anonymous": 161.5,
+        "peak": 264.4
+      },
+      "20": {
+        "RSS": 252.4,
+        "anonymous": 149.8,
+        "peak": 264.4
+      },
+      "idle": {
+        "RSS": 223.2,
+        "anonymous": 120.6,
+        "peak": 264.4
+      }
+    }
+  },
+  "0.9.2": {
+    "Openbox": {
+      "screen": [
+        1920,
+        1080
+      ],
+      "cycles": 20,
+      "before_MiB": {
+        "VmHWM": 166.3,
+        "VmRSS": 144.3,
+        "RssAnon": 43.2
+      },
+      "fds_before": 28,
+      "first_ms": 34.86,
+      "open_MiB": {
+        "VmHWM": 166.3,
+        "VmRSS": 144.5,
+        "RssAnon": 43.2
+      },
+      "visible_ms": {
+        "median": 21.64,
+        "p95": 30.17,
+        "max": 32.96
+      },
+      "close_ms": {
+        "median": 45.47,
+        "p95": 58.7,
+        "max": 81.34
+      },
+      "after_MiB": {
+        "VmHWM": 213.5,
+        "VmRSS": 213.5,
+        "RssAnon": 111.7
+      },
+      "idle_cpu_one_core_pct": 0.0,
+      "idle_MiB": {
+        "VmHWM": 213.5,
+        "VmRSS": 145.7,
+        "RssAnon": 43.9
+      },
+      "fds_idle": 28
+    },
+    "GNOME 42": {
+      "screen": [
+        1920,
+        1080
+      ],
+      "cycles": 20,
+      "before_MiB": {
+        "VmHWM": 163.5,
+        "VmRSS": 141.5,
+        "RssAnon": 42.4
+      },
+      "fds_before": 27,
+      "first_ms": 79.33,
+      "open_MiB": {
+        "VmHWM": 164.7,
+        "VmRSS": 164.7,
+        "RssAnon": 65.2
+      },
+      "visible_ms": {
+        "median": 53.0,
+        "p95": 62.3,
+        "max": 70.97
+      },
+      "close_ms": {
+        "median": 79.8,
+        "p95": 91.69,
+        "max": 147.85
+      },
+      "after_MiB": {
+        "VmHWM": 252.2,
+        "VmRSS": 242.3,
+        "RssAnon": 142.4
+      },
+      "idle_cpu_one_core_pct": 0.0,
+      "idle_MiB": {
+        "VmHWM": 252.2,
+        "VmRSS": 163.9,
+        "RssAnon": 64.0
+      },
+      "fds_idle": 27
+    },
+    "alternating_history_MiB": {
+      "0": {
+        "RSS": 144.4,
+        "anonymous": 43.0,
+        "peak": 166.2
+      },
+      "1": {
+        "RSS": 186.9,
+        "anonymous": 83.6,
+        "peak": 186.9
+      },
+      "2": {
+        "RSS": 189.3,
+        "anonymous": 86.0,
+        "peak": 203.8
+      },
+      "3": {
+        "RSS": 165.5,
+        "anonymous": 62.2,
+        "peak": 214.1
+      },
+      "4": {
+        "RSS": 165.8,
+        "anonymous": 62.5,
+        "peak": 214.1
+      },
+      "5": {
+        "RSS": 165.9,
+        "anonymous": 62.6,
+        "peak": 214.1
+      },
+      "6": {
+        "RSS": 207.5,
+        "anonymous": 104.2,
+        "peak": 214.1
+      },
+      "7": {
+        "RSS": 174.7,
+        "anonymous": 71.5,
+        "peak": 215.2
+      },
+      "8": {
+        "RSS": 193.3,
+        "anonymous": 90.0,
+        "peak": 219.1
+      },
+      "9": {
+        "RSS": 170.5,
+        "anonymous": 67.3,
+        "peak": 219.1
+      },
+      "10": {
+        "RSS": 170.7,
+        "anonymous": 67.5,
+        "peak": 219.1
+      },
+      "11": {
+        "RSS": 174.8,
+        "anonymous": 71.5,
+        "peak": 219.1
+      },
+      "12": {
+        "RSS": 174.8,
+        "anonymous": 71.5,
+        "peak": 219.4
+      },
+      "13": {
+        "RSS": 191.0,
+        "anonymous": 87.8,
+        "peak": 224.5
+      },
+      "14": {
+        "RSS": 187.4,
+        "anonymous": 84.2,
+        "peak": 224.5
+      },
+      "15": {
+        "RSS": 219.5,
+        "anonymous": 116.2,
+        "peak": 224.5
+      },
+      "16": {
+        "RSS": 219.6,
+        "anonymous": 116.3,
+        "peak": 224.5
+      },
+      "17": {
+        "RSS": 209.8,
+        "anonymous": 106.6,
+        "peak": 224.5
+      },
+      "18": {
+        "RSS": 227.0,
+        "anonymous": 123.8,
+        "peak": 227.0
+      },
+      "19": {
+        "RSS": 222.8,
+        "anonymous": 119.5,
+        "peak": 227.0
+      },
+      "20": {
+        "RSS": 227.1,
+        "anonymous": 123.8,
+        "peak": 227.1
+      },
+      "idle": {
+        "RSS": 179.2,
+        "anonymous": 75.9,
+        "peak": 227.1
+      }
+    }
+  }
+}

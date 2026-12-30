@@ -32,7 +32,7 @@ impl Desktop {
                 v.visual_id == screen.root_visual
                     && [v.red_mask, v.green_mask, v.blue_mask] == [0xff0000, 0xff00, 0xff]
             });
-        let shape = shape::query_version(&self.conn)
+        let shape = shape::query_version(self.conn.as_ref())
             .ok()
             .and_then(|r| r.reply().ok())
             .is_some_and(|v| (v.major_version, v.minor_version) >= (1, 1));

@@ -17,6 +17,7 @@ pub struct Home {
     shot: crate::Capture,
     focus: FocusHandle,
     draft: Option<[Entity<TextInput>; 3]>,
+    hint: Option<&'static str>,
     note: Option<&'static str>,
 }
 
@@ -49,13 +50,17 @@ pub fn open(cx: &mut App) {
         win.focus(&focus, cx);
         cx.new(|cx: &mut Context<Home>| {
             ui::float_while_active(win, cx);
-            cx.on_release(|view, cx| cx.drop_image(view.logo.clone(), None))
-                .detach();
+            cx.on_release(|view, cx| {
+                cx.global_mut::<Core>().panel_closed_at = Some(std::time::Instant::now());
+                cx.drop_image(view.logo.clone(), None);
+            })
+            .detach();
             Home {
                 logo: ui::texture(ui::logo()),
                 shot: Default::default(),
                 focus,
                 draft: None,
+                hint: None,
                 note: None,
             }
         })
@@ -123,12 +128,35 @@ pub fn readable(key: &str) -> String {
         .map(|part| match part.trim().to_ascii_lowercase().as_str() {
             "ctrl" | "control" => "Ctrl".into(),
             "shift" => "Shift".into(),
+            "enter" => "Enter".into(),
             "alt" => "Alt".into(),
             "super" | "meta" | "win" => "Super".into(),
             key => key.to_ascii_uppercase(),
         })
         .collect::<Vec<_>>()
         .join("+")
+}
+
+// The global grab always requests a fresh default capture. Only the panel
+// click and Enter carry its temporary privacy, timer and pointer overrides.
+fn panel_options(shot: &crate::Capture, pointer: bool) -> bool {
+    shot.private || shot.delay > 0 || shot.pointer.is_some_and(|v| v != pointer)
+}
+
+fn capture_tip(map: &crate::shortcuts::Map) -> String {
+    let binding = |id, key| crate::shortcuts::Scope::Editor.binding(id, key, map);
+    let pin = binding("pin", "2");
+    let copy = binding("copy", "ctrl-c");
+    match (pin.is_empty(), copy.is_empty()) {
+        (false, false) => format!(
+            "框选后 {} 贴图  ·  {} 复制",
+            readable(&pin),
+            readable(&copy)
+        ),
+        (false, true) => format!("框选后 {} 贴图", readable(&pin)),
+        (true, false) => format!("框选后 {} 复制", readable(&copy)),
+        (true, true) => "框选、标注、长截图或录屏".into(),
+    }
 }
 
 fn keycaps(key: &str, primary: bool) -> Div {
@@ -163,7 +191,21 @@ fn keycaps(key: &str, primary: bool) -> Div {
 }
 
 impl Home {
+    // Reuse the existing status row so the help never covers another button.
+    fn hint(
+        text: &'static str,
+        cx: &Context<Self>,
+    ) -> impl Fn(&bool, &mut Window, &mut App) + 'static {
+        cx.listener(move |s, over: &bool, _, cx| {
+            if *over || s.hint == Some(text) {
+                s.hint = over.then_some(text);
+                cx.notify();
+            }
+        })
+    }
+
     fn message(&mut self, note: Option<&'static str>, error: String, cx: &mut Context<Self>) {
+        self.hint = None;
         self.note = note;
         cx.global_mut::<Core>().info = error;
         cx.notify();
@@ -309,6 +351,7 @@ impl Home {
             .when(!editing, |d| {
                 d.child(
                     action("settings", "settings", "", false)
+                        .on_hover(Self::hint("偏好设置  ·  Ctrl+,", cx))
                         .bg(ui::tone(PAPER))
                         .on_click(cx.listener(|s, _, _, cx| s.send(Request::Settings, cx))),
                 )
@@ -331,6 +374,7 @@ impl Home {
             )
             .child(
                 action("hide", "close", "", false)
+                    .on_hover(Self::hint("关闭面板，保留后台运行", cx))
                     .bg(crate::ui::tone(PAPER))
                     .on_click(|_, win, _| win.remove_window()),
             )
@@ -352,8 +396,16 @@ impl Home {
             .gap(px(3.))
             .w_full()
             .child(
-                ui::dynamic("delay", "timer", label, delay > 0).on_click(cx.listener(
-                    |s, _, _, cx| {
+                ui::dynamic("delay", "timer", label, delay > 0)
+                    .on_hover(Self::hint("单击切换 3、5、10 秒延时，右键取消延时", cx))
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(|s, _, _, cx| {
+                            s.shot.delay = 0;
+                            cx.notify();
+                        }),
+                    )
+                    .on_click(cx.listener(|s, _, _, cx| {
                         s.shot.delay = match s.shot.delay {
                             0 => 3,
                             3 => 5,
@@ -361,43 +413,44 @@ impl Home {
                             _ => 0,
                         };
                         cx.notify()
-                    },
-                )),
+                    })),
             )
             .child(
-                ui::chip("cursor", "cursor", "光标", pointer).on_click(cx.listener(
-                    move |s, _, _, cx| {
+                ui::chip("cursor", "cursor", "光标", pointer)
+                    .on_hover(Self::hint("切换本次截图是否包含鼠标指针", cx))
+                    .on_click(cx.listener(move |s, _, _, cx| {
                         s.shot.pointer = Some(!pointer);
                         cx.notify()
-                    },
-                )),
+                    })),
             )
             .child(
-                ui::chip("private", "privacy", "私密", self.shot.private).on_click(cx.listener(
-                    |s, _, _, cx| {
+                ui::chip("private", "privacy", "私密", self.shot.private)
+                    .on_hover(Self::hint("私密截图不保留历史，不自动保存或提字", cx))
+                    .on_click(cx.listener(|s, _, _, cx| {
                         s.shot.private = !s.shot.private;
                         cx.notify()
-                    },
-                )),
+                    })),
             );
-        for (id, glyph, title) in [
-            ("screen", "desktop", "当前屏"),
-            ("recent", "restore", "上次"),
-            ("preset", "size", "预设"),
+        for (id, glyph, title, hint) in [
+            ("screen", "desktop", "当前屏", "截取鼠标所在的显示器"),
+            ("recent", "restore", "上次", "重新截取上一次选中的区域"),
+            ("preset", "size", "预设", "按偏好设置中保存的范围截图"),
         ] {
-            bar = bar.child(ui::chip(id, glyph, title, false).on_click(cx.listener(
-                move |s, _, _, cx| {
-                    s.send(
-                        Request::Custom(crate::Capture {
-                            repeat: id == "recent",
-                            preset: id == "preset",
-                            screen: id == "screen",
-                            ..s.shot
-                        }),
-                        cx,
-                    );
-                },
-            )))
+            bar = bar.child(
+                ui::chip(id, glyph, title, false)
+                    .on_hover(Self::hint(hint, cx))
+                    .on_click(cx.listener(move |s, _, _, cx| {
+                        s.send(
+                            Request::Custom(crate::Capture {
+                                repeat: id == "recent",
+                                preset: id == "preset",
+                                screen: id == "screen",
+                                ..s.shot
+                            }),
+                            cx,
+                        );
+                    })),
+            )
         }
         bar
     }
@@ -406,6 +459,13 @@ impl Home {
         let core = cx.global::<Core>();
         let keys = &core.keys;
         let linked = |i: usize| core.bindings.is_some() && core.key_errors[i].is_none();
+        let prefs = cx.global::<crate::prefs::Prefs>();
+        let temporary = panel_options(&self.shot, prefs.pointer);
+        let capture_key = if linked(0) && !keys[0].is_empty() && !temporary {
+            keys[0].as_str()
+        } else {
+            "Enter"
+        };
         let start = row()
             .id("capture")
             .w_full()
@@ -449,14 +509,23 @@ impl Home {
                         div()
                             .text_size(px(12.))
                             .text_color(crate::ui::tone(0xd8f6f0))
+                            .truncate()
                             .child(if self.shot.private {
-                                "私密截图  ·  跳过历史和自动保存"
+                                "私密截图  ·  跳过历史和自动保存".to_owned()
                             } else {
-                                "框选、标注、长截图或录屏"
+                                capture_tip(&prefs.shortcuts)
                             }),
                     ),
             )
-            .when(linked(0), |d| d.child(keycaps(&keys[0], true)))
+            .child(keycaps(capture_key, true))
+            .on_hover(Self::hint(
+                if temporary {
+                    "点击或按 Enter 应用临时选项，全局快捷键仍用默认设置。"
+                } else {
+                    "点击或按 Enter 截图，框选后还可标注、长截图或录屏"
+                },
+                cx,
+            ))
             .on_click(cx.listener(|this, _, _, cx| this.send(Request::Custom(this.shot), cx)));
         let mut list = div()
             .flex()
@@ -478,6 +547,14 @@ impl Home {
             list = list.child(
                 row()
                     .id(glyph)
+                    .on_hover(Self::hint(
+                        match i {
+                            1 => "把剪贴板里的图片或文字贴到桌面  ·  Ctrl+V",
+                            2 => "重新打开最后关闭的贴图",
+                            _ => "恢复所有穿透贴图的鼠标操作",
+                        },
+                        cx,
+                    ))
                     .h(px(49.))
                     .px(px(13.))
                     .gap(px(12.))
@@ -521,20 +598,46 @@ impl Home {
             .child(list)
             .child({
                 let mut tray = row().gap(px(7.));
-                for (key, glyph, label, request) in [
+                for (key, glyph, label, hint, request) in [
                     (
                         "record",
                         "video",
                         "录屏",
+                        "打开录屏设置，选择范围、帧率与声音",
                         Request::Record(crate::media::Request::studio()),
                     ),
-                    ("collage", "combine", "拼图", Request::Collage(vec![])),
-                    ("formula", "formula", "公式", Request::Formula(None)),
-                    ("pins", "layers", "贴图", Request::Library(true)),
-                    ("history", "history", "历史", Request::Library(false)),
+                    (
+                        "collage",
+                        "combine",
+                        "拼图",
+                        "拼接图片  ·  Ctrl+J",
+                        Request::Collage(vec![]),
+                    ),
+                    (
+                        "formula",
+                        "formula",
+                        "公式",
+                        "制作公式贴图  ·  Ctrl+F",
+                        Request::Formula(None),
+                    ),
+                    (
+                        "pins",
+                        "layers",
+                        "贴图",
+                        "管理桌面贴图  ·  Ctrl+P",
+                        Request::Library(true),
+                    ),
+                    (
+                        "history",
+                        "history",
+                        "历史",
+                        "浏览截图与选区历史  ·  Ctrl+H",
+                        Request::Library(false),
+                    ),
                 ] {
                     tray = tray.child(
                         action(key, glyph, label, false)
+                            .on_hover(Self::hint(hint, cx))
                             .flex_1()
                             .min_w_0()
                             .px(px(5.))
@@ -634,6 +737,7 @@ impl Home {
                     "悬浮条",
                     cx.global::<crate::prefs::Prefs>().launcher.enabled,
                 )
+                .on_hover(Self::hint("显示或隐藏悬浮条  ·  Ctrl+B", cx))
                 .on_click(cx.listener(|s, _, _, cx| {
                     s.send(Request::Launcher(crate::launcher::Action::Toggle), cx)
                 })),
@@ -641,6 +745,7 @@ impl Home {
             .child(div().flex_1())
             .child(
                 action("background", "minimize", "隐藏到后台", false)
+                    .on_hover(Self::hint("关闭面板，保留后台运行  ·  Esc", cx))
                     .on_click(|_, win, _| win.remove_window()),
             )
             .child(ui::sep())
@@ -660,12 +765,19 @@ impl Render for Home {
             (core.info.as_str(), 0xb54129)
         } else if let Some(error) = core.key_errors.iter().flatten().next() {
             (error.as_str(), 0xb54129)
-        } else if let Some(note) = self.note {
-            (note, TEAL)
         } else if self.draft.is_some() {
             ("Tab 切换输入框，Enter 保存，Esc 取消。", MUTED)
-        } else if core.bindings.is_none() || core.keys.iter().all(String::is_empty) {
-            ("全局快捷键未启用，请检查快捷键设置。", 0xb54129)
+        } else if let Some(hint) = self.hint {
+            (hint, TEAL)
+        } else if let Some(note) = self.note {
+            (note, TEAL)
+        } else if panel_options(&self.shot, cx.global::<crate::prefs::Prefs>().pointer) {
+            (
+                "点击区域截图或按 Enter 应用临时选项，全局快捷键仍用默认设置。",
+                TEAL,
+            )
+        } else if core.bindings.is_none() || core.keys[0].is_empty() {
+            ("未绑定全局截图键，可点击区域截图或按 Enter。", MUTED)
         } else {
             ("快捷键已就绪，关闭面板后仍可截图。", MUTED)
         };
@@ -675,6 +787,11 @@ impl Render for Home {
         };
         div()
             .on_drop(crate::cards::files::dropped)
+            .on_mouse_exit(cx.listener(|s, _: &MouseExitEvent, _, cx| {
+                if s.hint.take().is_some() {
+                    cx.notify();
+                }
+            }))
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
             .size_full()
@@ -702,5 +819,34 @@ impl Render for Home {
                     ),
             )
             .child(self.footer(cx))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{capture_tip, panel_options};
+    #[test]
+    fn temporary_capture_options_require_the_panel() {
+        let mut shot = crate::Capture::default();
+        assert!(!panel_options(&shot, true));
+        shot.pointer = Some(false);
+        assert!(panel_options(&shot, true));
+        assert!(!panel_options(&shot, false));
+        shot.delay = 3;
+        assert!(panel_options(&shot, false));
+        shot.delay = 0;
+        shot.private = true;
+        assert!(panel_options(&shot, false));
+    }
+
+    #[test]
+    fn capture_tip_respects_editor_keys() {
+        let mut map = crate::shortcuts::Map::new();
+        assert_eq!(capture_tip(&map), "框选后 2 贴图  ·  Ctrl+C 复制");
+        map.insert("editor.pin".into(), "ctrl-t".into());
+        map.insert("editor.copy".into(), String::new());
+        assert_eq!(capture_tip(&map), "框选后 Ctrl+T 贴图");
+        map.insert("editor.pin".into(), String::new());
+        assert!(!capture_tip(&map).contains("贴图"));
     }
 }

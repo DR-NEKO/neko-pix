@@ -21,15 +21,112 @@ fn color(rgb: u32, alpha: u16) -> Color {
     }
 }
 
+/// Keep the original pixels on the server until the capture window is
+/// mapped. The dim overlay is painted on a different pixmap. Reading the
+/// root after mapping would include the overlay itself.
+pub struct Frozen {
+    conn: Arc<RustConnection>,
+    id: Pixmap,
+    width: u16,
+    height: u16,
+}
+impl Drop for Frozen {
+    fn drop(&mut self) {
+        let _ = self.conn.free_pixmap(self.id);
+        let _ = self.conn.flush();
+    }
+}
+impl Frozen {
+    pub fn capture(d: &Desktop) -> Result<Self> {
+        let c = d.conn.as_ref();
+        let screen = &c.setup().roots[d.screen];
+        let visual = screen
+            .allowed_depths
+            .iter()
+            .flat_map(|d| &d.visuals)
+            .find(|v| v.visual_id == screen.root_visual)
+            .context("unknown root visual")?;
+        ensure!(
+            screen.root_depth == 24
+                && [visual.red_mask, visual.green_mask, visual.blue_mask]
+                    == [0xff0000, 0xff00, 0xff],
+            "unsupported root"
+        );
+        let root = d.root();
+        let g = c.get_geometry(root)?.reply()?;
+        let (width, height) = (g.width, g.height);
+        ensure!(width.max(height) <= 8192, "oversize preview");
+        let id = c.generate_id()?;
+        c.create_pixmap(24, id, root, width, height)?.check()?;
+        let snapshot = Self {
+            conn: d.conn.clone(),
+            id,
+            width,
+            height,
+        };
+        let gc = c.generate_id()?;
+        c.create_gc(
+            gc,
+            id,
+            &CreateGCAux::new()
+                .subwindow_mode(SubwindowMode::INCLUDE_INFERIORS)
+                .graphics_exposures(0),
+        )?
+        .check()?;
+        let copy = c.copy_area(root, id, gc, 0, 0, 0, 0, width, height);
+        c.free_gc(gc)?;
+        // The popup uses GPUI's separate connection. Finish the copy before
+        // handing its XID to that connection.
+        copy?.check()?;
+        Ok(snapshot)
+    }
+    pub fn area(&self) -> Rect {
+        Rect::new(0, 0, self.width.into(), self.height.into())
+    }
+    pub fn pixels(self, d: &Desktop) -> Result<RgbaImage> {
+        let reply = self
+            .conn
+            .get_image(
+                ImageFormat::Z_PIXMAP,
+                self.id,
+                0,
+                0,
+                self.width,
+                self.height,
+                u32::MAX,
+            )?
+            .reply()?;
+        let visual = self.conn.setup().roots[d.screen].root_visual;
+        d.decode(self.area(), visual, reply)
+    }
+}
+
+#[derive(Clone)]
+pub enum Preview {
+    Texture(Arc<RenderImage>),
+    Frozen(Pixmap, u16, u16),
+}
+
+impl From<&Frozen> for Preview {
+    fn from(s: &Frozen) -> Self {
+        Self::Frozen(s.id, s.width, s.height)
+    }
+}
+
 pub fn prepare(
-    image: Arc<RenderImage>,
+    image: Preview,
     selection: Rect,
     accent: u32,
     dim: u8,
 ) -> std::rc::Rc<gpui_platform_linux::PopupFrame> {
     gpui_platform_linux::initial_popup_frame(ID, move |xcb, id, depth, scale| {
-        let size = image.size(0);
-        let (w, h) = (size.width.0 as u16, size.height.0 as u16);
+        let (w, h) = match &image {
+            Preview::Texture(tex) => {
+                let size = tex.size(0);
+                (size.width.0 as u16, size.height.0 as u16)
+            }
+            Preview::Frozen(_, w, h) => (*w, *h),
+        };
         ensure!(
             matches!(depth, 24 | 32)
                 && xcb.setup().image_byte_order == ImageOrder::LSB_FIRST
@@ -56,32 +153,84 @@ pub fn prepare(
             })
             .context("unsupported RENDER format")?;
         let pixmap = xcb.generate_id()?;
-        let gc = xcb.generate_id()?;
         let picture = xcb.generate_id()?;
         xcb.create_pixmap(depth, pixmap, id, w, h)?.check()?;
         let drawn = (|| -> Result<()> {
-            xcb.create_gc(gc, pixmap, &CreateGCAux::new())?.check()?;
-            let upload = upload(
-                xcb,
-                pixmap,
-                gc,
-                depth,
-                (w, h),
-                image.as_bytes(0).unwrap_or_default(),
-            );
-            xcb.free_gc(gc)?;
-            upload?;
             xcb.render_create_picture(picture, pixmap, fmt.id, &CreatePictureAux::default())?
                 .check()?;
-            let overlay = draw(
-                xcb,
-                picture,
-                selection,
-                (w, h),
-                color(accent, u16::MAX),
-                color(0x070e1d, (u32::from(dim) * 65535 / 100) as u16),
-                scale,
-            );
+            let copied = (|| -> Result<()> {
+                match image {
+                    Preview::Texture(tex) => {
+                        let gc = xcb.generate_id()?;
+                        xcb.create_gc(gc, pixmap, &CreateGCAux::new())?.check()?;
+                        let sent = upload(
+                            xcb,
+                            pixmap,
+                            gc,
+                            depth,
+                            (w, h),
+                            tex.as_bytes(0).unwrap_or_default(),
+                        );
+                        xcb.free_gc(gc)?;
+                        sent?;
+                    }
+                    Preview::Frozen(id, _, _) => {
+                        // XRender supplies opaque alpha when expanding RGB24
+                        // into the GPUI window's usual ARGB32 visual.
+                        let rgb = formats
+                            .formats
+                            .iter()
+                            .find(|f| {
+                                f.depth == 24
+                                    && f.direct.red_shift == 16
+                                    && f.direct.green_shift == 8
+                                    && f.direct.blue_shift == 0
+                                    && f.direct.red_mask == 255
+                                    && f.direct.green_mask == 255
+                                    && f.direct.blue_mask == 255
+                                    && f.direct.alpha_mask == 0
+                            })
+                            .context("no RGB24 format")?;
+                        let source = xcb.generate_id()?;
+                        xcb.render_create_picture(
+                            source,
+                            id,
+                            rgb.id,
+                            &CreatePictureAux::default(),
+                        )?
+                        .check()?;
+                        let copy = xcb.render_composite(
+                            PictOp::SRC,
+                            source,
+                            x11rb::NONE,
+                            picture,
+                            0,
+                            0,
+                            0,
+                            0,
+                            0,
+                            0,
+                            w,
+                            h,
+                        );
+                        xcb.render_free_picture(source)?;
+                        copy?.check()?;
+                        log::info!("Presented X11 snapshot before readback");
+                    }
+                }
+                Ok(())
+            })();
+            let overlay = copied.and_then(|()| {
+                draw(
+                    xcb,
+                    picture,
+                    selection,
+                    (w, h),
+                    color(accent, u16::MAX),
+                    color(0x070e1d, (u32::from(dim) * 65535 / 100) as u16),
+                    scale,
+                )
+            });
             xcb.render_free_picture(picture)?;
             overlay?;
             // GPUI's bounds are logical. Full-screen capture geometry is physical,

@@ -1,5 +1,7 @@
 use super::*;
 
+type SelectionBounds = ((f32, f32), View, (f32, f32, f32, f32));
+
 fn option(id: &'static str, title: &'static str, active: bool) -> Stateful<Div> {
     action(id, "", title, active)
         .h(px(28.))
@@ -16,6 +18,7 @@ impl Editor {
     }
     pub(super) fn size_panel(&mut self, r: Rect, win: &mut Window, cx: &mut Context<Self>) {
         self.panel = Some(Panel::Size);
+        self.draft_ratio = self.ratio;
         self.fields = Fields::new([r.x, r.y, r.w, r.h].map(|n| n.to_string()), cx);
         for field in &self.fields.0 {
             cx.observe(field, |_, _, cx| cx.notify()).detach();
@@ -34,7 +37,7 @@ impl Editor {
         };
         let (x, y, w, h) = (read(0)?, read(1)?, read(2)?, read(3)?);
         let mut r = Rect::new(x, y, w, h);
-        if let Some((rw, rh)) = self.ratio {
+        if let Some((rw, rh)) = self.draft_ratio {
             if self.selected.is_some_and(|old| w == old.w && h != old.h) {
                 r.w = (h as f64 * rw as f64 / rh as f64).round() as i32;
             } else {
@@ -58,6 +61,7 @@ impl Editor {
         });
         match result {
             Ok(r) => {
+                self.ratio = self.draft_ratio;
                 self.change_rect(r);
                 self.picked = None;
                 self.tool = Tool::Move;
@@ -78,13 +82,14 @@ impl Editor {
         }
     }
 
-    fn dimension_form(&self, v: View, cx: &mut Context<Self>) -> Div {
+    fn dimension_form(&self, v: View, r: Rect, cx: &mut Context<Self>) -> Div {
+        let ((left, top), v, _) = self.selection_bounds(v, r);
         let mut editor = card()
             .occlude()
             .absolute()
             .w(px(410.))
-            .left(px(((v.w - 410.) * 0.5).max(5.)))
-            .top(px(((v.h - 242.) * 0.5).max(5.)))
+            .left(px(left + ((v.w - 410.) * 0.5).max(5.)))
+            .top(px(top + ((v.h - 242.) * 0.5).max(5.)))
             .child(
                 row()
                     .justify_between()
@@ -113,13 +118,13 @@ impl Editor {
             ("portrait", "9:16", Some((9, 16))),
             ("initial", "原比例", Some((current.w, current.h))),
         ] {
-            ratios = ratios.child(option(id, title, self.ratio == ratio).on_click(cx.listener(
-                move |s, _, _, cx| {
-                    s.ratio = ratio;
+            ratios = ratios.child(option(id, title, self.draft_ratio == ratio).on_click(
+                cx.listener(move |s, _, _, cx| {
+                    s.draft_ratio = ratio;
                     s.notice.clear();
                     cx.notify()
-                },
-            )))
+                }),
+            ))
         }
         editor = editor.child(ratios);
         let info = if !self.notice.is_empty() {
@@ -135,8 +140,8 @@ impl Editor {
             if let Some(preset) = cx.global::<Prefs>().preset {
                 buttons = buttons.child(action("restore", "restore", "读预设", false).on_click(
                     cx.listener(move |s, _, w, cx| {
-                        s.ratio = None;
-                        s.size_panel(preset, w, cx)
+                        s.size_panel(preset, w, cx);
+                        s.draft_ratio = None;
                     }),
                 ))
             }
@@ -408,13 +413,7 @@ impl Editor {
             })
     }
 
-    pub(super) fn tools(&self, v: View, r: Rect, cx: &mut Context<Self>) -> Div {
-        if self.panel == Some(Panel::Stamp) {
-            return self.watermark_view(cx);
-        }
-        if self.panel == Some(Panel::Size) {
-            return self.dimension_form(v, cx);
-        }
+    pub(super) fn selection_bounds(&self, v: View, r: Rect) -> SelectionBounds {
         // Keep both rows and the inspector on the same monitor. Anchor to
         // the largest piece of the selection so moving the pointer to a
         // tool cannot make the entire toolbar jump to the other output.
@@ -438,6 +437,43 @@ impl Editor {
             x -= left;
             y -= top;
         }
+        (origin, v, (x, y, w, h))
+    }
+
+    pub(super) fn toolbar_size(&self, width: f32, prefs: &Prefs) -> (f32, f32, f32, bool) {
+        let count = prefs.visible_tools;
+        let editing = self.owner.is_some();
+        let step: f32 = if prefs.minimal { 32. } else { 36. };
+        // A divider takes 9 px plus the additional gap. The outer panel
+        // includes 6 px padding and a 1 px border on every side.
+        let primary_len = (count + 1) as f32;
+        let output_len = if editing { 7. } else { 9. };
+        let wide = (primary_len + output_len) * step - 2. + 3. * 11. + 14.;
+        let compact = wide + 12. > width;
+        let step = if compact {
+            step.min(((width - 24.) / primary_len).floor())
+                .min(((width - 46.) / output_len).floor())
+                .max(22.)
+        } else {
+            step
+        };
+        let bw = if compact {
+            (primary_len * step).max(output_len * step + 22.) + 12.
+        } else {
+            wide
+        };
+        let bh = if compact { 84. } else { 48. };
+        (step, bw, bh, compact)
+    }
+
+    pub(super) fn tools(&self, v: View, r: Rect, cx: &mut Context<Self>) -> Div {
+        if self.panel == Some(Panel::Stamp) {
+            return self.watermark_view(cx);
+        }
+        if self.panel == Some(Panel::Size) {
+            return self.dimension_form(v, r, cx);
+        }
+        let (origin, v, (x, y, w, h)) = self.selection_bounds(v, r);
         if self.recording.is_some() {
             let width = 120.;
             let left = (x + w - width).clamp(6., (v.w - width - 6.).max(6.));
@@ -464,26 +500,7 @@ impl Editor {
         let prefs = cx.global::<Prefs>();
         let order = crate::shortcuts::ordered(prefs);
         let count = prefs.visible_tools;
-        let step: f32 = if prefs.minimal { 32. } else { 36. };
-        // A divider takes 9 px plus the additional gap. The outer panel
-        // includes 6 px padding and a 1 px border on every side.
-        let primary_len = (count + 1) as f32;
-        let output_len = if editing { 7. } else { 9. };
-        let wide = (primary_len + output_len) * step - 2. + 3. * 11. + 14.;
-        let compact = wide + 12. > v.w;
-        let step = if compact {
-            step.min(((v.w - 24.) / primary_len).floor())
-                .min(((v.w - 46.) / output_len).floor())
-                .max(22.)
-        } else {
-            step
-        };
-        let bw = if compact {
-            (primary_len * step).max(output_len * step + 22.) + 12.
-        } else {
-            wide
-        };
-        let bh = if compact { 84. } else { 48. };
+        let (step, bw, bh, compact) = self.toolbar_size(v.w, prefs);
         let button = |id, icon, title, key, on| {
             self.tool_button(id, icon, (title, key), on, cx)
                 .min_w_0()

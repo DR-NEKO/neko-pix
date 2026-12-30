@@ -29,14 +29,18 @@ import -window "$bar" "$results/manual.png"
 xdotool getwindowgeometry "$bar"
 snapshot start
 [[ $(image_size "$results/manual.png") == 516x56 ]]
-xdotool mousemove --window "$bar" 261 27 sleep .1 click 1 sleep .3 mousemove 657 557 sleep .1
+xdotool mousemove --window "$bar" 261 27 sleep .1 click 1 sleep .3
 if [[ $suite == dual-change ]];then
+    # Keep the pointer outside the capture until the unplug completes.
+    # Otherwise a valid wheel before removal races the no-wheel assertion.
     xrandr --output DUMMY1 --off --fb 640x800
+    xdotool mousemove 556 557
     sleep 2
     snapshot unplugged
     xdotool getwindowgeometry "$bar"
     if grep -q 'wheel 5' "$results/fixture.log";then exit 1;fi
 else
+    xdotool mousemove 657 557 sleep .1
     for _ in {1..72};do
         if grep -q 'wheel 5 56' "$results/fixture.log";then break;fi
         sleep .25

@@ -49,7 +49,7 @@ fn connect() -> Result<(RustConnection, usize)> {
 }
 
 pub struct Desktop {
-    conn: RustConnection,
+    conn: Arc<RustConnection>,
     screen: usize,
     atoms: Atoms,
 }
@@ -61,7 +61,7 @@ impl Desktop {
         let (conn, screen) = connect()?;
         let atoms = Atoms::new(&conn)?.reply()?;
         Ok(Self {
-            conn,
+            conn: Arc::new(conn),
             screen,
             atoms,
         })
