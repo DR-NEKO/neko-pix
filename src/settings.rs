@@ -1,6 +1,7 @@
 //! Staged preferences. The global hotkeys, autostart entry and the user's
 //! saved settings are changed only by an explicit Apply.
 mod anchors;
+mod pin_menu;
 mod shadow;
 mod view;
 use crate::{
@@ -31,6 +32,7 @@ enum Page {
     Routes,
     Quick,
     Actions,
+    PinMenu,
 }
 #[derive(Clone, Copy)]
 enum Prompt {
@@ -125,6 +127,7 @@ fn autostart(new: bool) -> Result<()> {
 pub struct Preferences {
     focus: FocusHandle,
     page: Page,
+    pin_menu_scroll: ScrollHandle,
     draft: Prefs,
     slot: usize,
     profile: usize,
@@ -182,6 +185,9 @@ pub fn actions(cx: &mut App) {
 pub fn quick(cx: &mut App) {
     open_to(Some(Page::Quick), cx)
 }
+pub(crate) fn open_pin_menu(cx: &mut App) {
+    open_to(Some(Page::PinMenu), cx)
+}
 fn open_to(page: Option<Page>, cx: &mut App) {
     if let Some(handle) = crate::find_window::<Preferences>(cx) {
         let _ = handle.update(cx, |s, w, cx| {
@@ -213,6 +219,7 @@ fn open_to(page: Option<Page>, cx: &mut App) {
             Preferences {
                 focus,
                 page: page.unwrap_or(Page::General),
+                pin_menu_scroll: ScrollHandle::new(),
                 slot: 0,
                 profile: 0,
                 draft,

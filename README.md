@@ -24,15 +24,15 @@
 
 | 架构 | 适用设备 | 下载 |
 | --- | --- | --- |
-| amd64 | Intel / AMD 电脑，glibc ≥ 2.35 | [下载 amd64.deb](https://github.com/DR-NEKO/neko-pix/releases/download/v0.9.7/neko-pix_0.9.7_amd64.deb) |
-| arm64 | ARM64 主机及 Jetson Orin NX，glibc ≥ 2.39 | [下载 arm64.deb](https://github.com/DR-NEKO/neko-pix/releases/download/v0.9.7/neko-pix_0.9.7_arm64.deb) |
+| amd64 | Intel / AMD 电脑，glibc ≥ 2.35 | [下载 amd64.deb](https://github.com/DR-NEKO/neko-pix/releases/download/v0.9.8/neko-pix_0.9.8_amd64.deb) |
+| arm64 | ARM64 主机及 Jetson Orin NX，glibc ≥ 2.39 | [下载 arm64.deb](https://github.com/DR-NEKO/neko-pix/releases/download/v0.9.8/neko-pix_0.9.8_arm64.deb) |
 
-[预览版 v0.9.7](https://github.com/DR-NEKO/neko-pix/releases/tag/v0.9.7) · [SHA-256 校验清单](https://github.com/DR-NEKO/neko-pix/releases/download/v0.9.7/neko-pix-0.9.7.sha256) · [所有版本](https://github.com/DR-NEKO/neko-pix/releases)
+[预览版 v0.9.8](https://github.com/DR-NEKO/neko-pix/releases/tag/v0.9.8) · [SHA-256 校验清单](https://github.com/DR-NEKO/neko-pix/releases/download/v0.9.8/neko-pix-0.9.8.sha256) · [所有版本](https://github.com/DR-NEKO/neko-pix/releases)
 
 在下载目录运行以下命令。升级前请保存需要保留的贴图，结束录制，并用 `neko-pix quit` 退出旧版后台进程。
 
 ```bash
-sudo apt install "./neko-pix_0.9.7_$(dpkg --print-architecture).deb"
+sudo apt install "./neko-pix_0.9.8_$(dpkg --print-architecture).deb"
 neko-pix
 ```
 

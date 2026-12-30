@@ -677,6 +677,7 @@ impl Render for Preferences {
             .flex_none()
             .p(px(10.))
             .pt(px(14.))
+            .pb(px(7.))
             .flex()
             .flex_col()
             .gap(px(5.));
@@ -691,26 +692,25 @@ impl Render for Preferences {
             (Page::Routes, "layers", "分动作保存"),
             (Page::Quick, "grip", "悬浮条"),
             (Page::Actions, "play", "组合动作"),
+            (Page::PinMenu, "list", "贴图菜单"),
         ]
         .into_iter()
         .enumerate()
         {
             nav = nav.child(
                 dynamic(("page", i), glyph, label, self.page == page)
-                    .h(px(36.))
+                    .h(px(34.))
                     .flex_none()
                     .justify_start()
                     .gap(px(8.))
                     .on_click(cx.listener(move |s, _, w, cx| s.switch(page, w, cx))),
             );
         }
-        nav = nav
-            .child(spacer())
-            .child(muted(concat!("NekoPix  ", env!("CARGO_PKG_VERSION"))).pl(px(8.)));
         let sections = match self.page {
             Page::General => self.general(cx),
             Page::Quick => self.quick(cx),
             Page::Actions => self.actions(cx),
+            Page::PinMenu => self.pin_menu(cx),
             Page::Keys => self.keys(cx),
             Page::Tools => self.tools(cx),
             Page::Output => self.output(cx),
@@ -730,6 +730,8 @@ impl Render for Preferences {
                 heading("settings", "偏好设置")
                     .h_full()
                     .flex_1()
+                    .child(spacer())
+                    .child(muted(concat!("NekoPix  ", env!("CARGO_PKG_VERSION"))).mr(px(12.)))
                     .on_mouse_down(MouseButton::Left, |_, w, _| w.start_window_move()),
             )
             .child(

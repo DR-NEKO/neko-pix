@@ -65,6 +65,8 @@ pub struct Prefs {
     pub accent: u32,
     pub handles: u8,
     pub anchors: anchors::AnchorStyle,
+    pub pin_menu_compact: bool,
+    pub pin_menu_items: Vec<String>,
     pub pin_shadow: bool,
     pub pin_shadow_color: u32,
     pub pin_shadow_size: u32,
@@ -105,6 +107,8 @@ impl Default for Prefs {
             accent: 0x2ed6b9,
             handles: 10,
             anchors: Default::default(),
+            pin_menu_compact: false,
+            pin_menu_items: crate::pin::menu::default_items(),
             pin_shadow: false,
             pin_shadow_color: 0x2f99ff,
             pin_shadow_size: 12,
@@ -173,6 +177,10 @@ impl Prefs {
                 "请为悬浮条设置不同的动作"
             );
         }
+        ensure!(
+            crate::pin::menu::valid_items(&self.pin_menu_items),
+            "简略菜单需要至少一项，且不能包含重复或未知操作"
+        );
         crate::workflow::validate(&self.profiles)?;
         crate::shortcuts::check(&self.shortcuts)?;
         let mut tools = self.tool_order.clone();
@@ -266,6 +274,25 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn compact_pin_menu_settings_roundtrip_and_validate() {
+        let mut p: Prefs = serde_json::from_str("{}").unwrap();
+        assert!(!p.pin_menu_compact);
+        assert_eq!(p.pin_menu_items, crate::pin::menu::default_items());
+        p.pin_menu_compact = true;
+        p.pin_menu_items = vec!["save".into(), "copy".into()];
+        let loaded: Prefs = serde_json::from_slice(&serde_json::to_vec(&p).unwrap()).unwrap();
+        assert_eq!(loaded.checked().unwrap(), p);
+        for invalid in [
+            vec![],
+            vec!["copy", "copy"],
+            vec!["expand"],
+            vec!["unknown"],
+        ] {
+            p.pin_menu_items = invalid.into_iter().map(String::from).collect();
+            assert!(p.clone().checked().is_err());
+        }
+    }
     #[test]
     fn pin_shadow_preserves_legacy_settings_and_checks_bounds() {
         let mut p: Prefs = serde_json::from_str(r#"{"handles":8,"copy_pin":true}"#).unwrap();

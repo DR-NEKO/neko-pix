@@ -72,6 +72,12 @@ if [[ $suite == sound* ]];then
     export PULSE_SINK=output
 fi
 if [[ $suite == ime* || $suite == gnome-ime* ]]; then source tests/ime-start.sh; fi
+case "$suite" in
+    pin-compact|gnome-pin-compact|gnomearm-compact)
+        mkdir -p "$XDG_CONFIG_HOME/neko-pix"
+        echo '{"pin_menu_compact":true}' >"$XDG_CONFIG_HOME/neko-pix/options.json"
+        ;;
+esac
 launch=()
 if [[ $suite == background-latency ]];then launch=(background);fi
 "$app" "${launch[@]}" >"$results/console.log" 2>&1 &

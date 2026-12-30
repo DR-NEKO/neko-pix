@@ -1,7 +1,7 @@
 mod effects;
 mod inline;
 mod live;
-mod menu;
+pub(crate) mod menu;
 mod motion;
 mod outline;
 mod reduction;

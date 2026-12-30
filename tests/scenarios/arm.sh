@@ -23,6 +23,22 @@ for i in {1..100};do
 done
 sleep .8
 [[ $(xdotool getwindowfocus -f) == "$((menu))" ]]
+if [[ $suite == gnomearm-compact ]];then
+    wait_width(){
+        for _ in {1..120};do
+            if [[ $(xwininfo -id "$menu" |awk '/Width:/{print $2}') == "$1" ]];then return;fi
+            sleep .4
+        done
+        return 1
+    }
+    wait_width 232
+    xdotool key Right
+    wait_width 414
+    xdotool key Left
+    wait_width 232
+    [[ $(xdotool getwindowfocus -f) == "$((menu))" ]]
+    echo 'OK  ARM64 compact menu expands and returns without losing focus'
+fi
 xdotool key Escape
 for i in {1..80};do
     if [[ $(xdotool getwindowfocus -f) == "$((pin))" ]];then break;fi

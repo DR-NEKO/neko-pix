@@ -1,6 +1,6 @@
 use super::*;
-type Item = (&'static str, &'static str, &'static str, &'static str);
-const LIST: &[Item] = &[
+pub(crate) type Item = (&'static str, &'static str, &'static str, &'static str);
+pub(crate) const LIST: &[Item] = &[
     ("pen", "pen", "标注与裁剪", "Space"),
     ("ocr", "ocr", "识别文字", "Shift C"),
     ("select-text", "text", "图上选字", "Y"),
@@ -33,6 +33,47 @@ const LIST: &[Item] = &[
     ("destroy", "trash", "彻底销毁", ""),
     ("close", "close", "关闭贴图", "Esc"),
 ];
+pub(crate) fn default_items() -> Vec<String> {
+    ["copy", "pen", "save-as", "pin", "lock", "close"]
+        .into_iter()
+        .map(String::from)
+        .collect()
+}
+
+pub(crate) fn valid_items(ids: &[String]) -> bool {
+    (1..=LIST.len()).contains(&ids.len())
+        && ids
+            .iter()
+            .enumerate()
+            .all(|(i, id)| LIST.iter().any(|item| item.0 == id) && !ids[..i].contains(id))
+}
+
+// Anchor all states to the original click, including when the menu must
+// grow upwards or to the left at a monitor edge. Sizes here are native.
+fn bounds(area: Rect, anchor: Pos, sf: f32, compact: Option<usize>, confirm: bool) -> Rect {
+    let (width, height) = if confirm {
+        (380., 196.)
+    } else if let Some(n) = compact {
+        (232., 52. + 32. * n.min(10) as f32)
+    } else {
+        (414., 594.)
+    };
+    let w = ((width * sf).ceil() as i32).min(area.w).max(1);
+    let h = ((height * sf).ceil() as i32).min((area.h - 4).max(1));
+    Rect::new(
+        (anchor.0 + 8).min(area.x + area.w - w - 6).max(area.x),
+        (anchor.1 + 6).min(area.y + area.h - h - 6).max(area.y),
+        w,
+        h,
+    )
+}
+
+fn position(id: u32, r: Rect, cx: &App) {
+    let d = &cx.global::<Core>().desktop;
+    d.position(id, r.x, r.y, r.w as u32, r.h as u32);
+    let _ = d.outline(id, Some(&crate::launcher::shape(r.w, r.h)), 0);
+}
+
 pub fn hint(key: &str, cx: &App) -> String {
     match key {
         "still" => return "固定为图片贴图  P".into(),
@@ -58,6 +99,9 @@ pub fn hint(key: &str, cx: &App) -> String {
 struct Menu {
     owner: WindowHandle<Pin>,
     focus: FocusHandle,
+    anchor: Pos,
+    short: Vec<Item>,
+    expanded: bool,
     selected: Vec<&'static str>,
     original: bool,
     live: bool,
@@ -85,15 +129,24 @@ pub(super) fn open(s: &Pin, win: &Window, cx: &mut App) {
         pointer = (bounds.x + bounds.w / 2, bounds.y + bounds.h / 2);
     }
     let area = desk.work_area_at(pointer);
-    let (sw, sh) = (area.w, area.h);
     let sf = win.scale_factor();
-    let (width, height) = (414f32.min(sw as f32 / sf), 594f32.min(sh as f32 / sf - 4.));
-    let x = (pointer.0 + 8)
-        .min(area.x + sw - (width * sf).ceil() as i32 - 6)
-        .max(area.x);
-    let y = (pointer.1 + 6)
-        .min(area.y + sh - (height * sf).ceil() as i32 - 6)
-        .max(area.y);
+    let prefs = cx.global::<Prefs>();
+    let short: Vec<Item> = if prefs.pin_menu_compact {
+        prefs
+            .pin_menu_items
+            .iter()
+            .filter_map(|id| LIST.iter().find(|item| item.0 == id).copied())
+            .collect()
+    } else {
+        vec![]
+    };
+    let r = bounds(
+        area,
+        pointer,
+        sf,
+        (!short.is_empty()).then_some(short.len()),
+        false,
+    );
     let mut selected = vec![];
     for (id, on) in [
         ("pin", s.above),
@@ -111,14 +164,21 @@ pub(super) fn open(s: &Pin, win: &Window, cx: &mut App) {
     let original = s.doc.meta.original.is_some();
     let live = s.live.is_some();
     let opened = cx.open_window(
-        options(at(x as f32 / sf, y as f32 / sf, width, height), true),
+        options(
+            at(
+                r.x as f32 / sf,
+                r.y as f32 / sf,
+                r.w as f32 / sf,
+                r.h as f32 / sf,
+            ),
+            true,
+        ),
         move |win, cx| {
             win.set_window_title("贴图操作 · NekoPix");
             let id = native_id(win);
             win.on_next_frame(move |_, cx| {
-                let d = &cx.global::<Core>().desktop;
-                d.position(id, x, y, (width * sf) as u32, (height * sf) as u32);
-                d.focus(id)
+                position(id, r, cx);
+                cx.global::<Core>().desktop.focus(id)
             });
             cx.new(|cx: &mut Context<Menu>| {
                 cx.observe_window_activation(win, move |_, w, cx| {
@@ -149,6 +209,9 @@ pub(super) fn open(s: &Pin, win: &Window, cx: &mut App) {
                 Menu {
                     owner,
                     focus,
+                    anchor: pointer,
+                    short,
+                    expanded: false,
                     selected,
                     original,
                     live,
@@ -167,6 +230,32 @@ pub(super) fn open(s: &Pin, win: &Window, cx: &mut App) {
     .detach()
 }
 impl Menu {
+    fn compact(&self) -> bool {
+        !self.short.is_empty() && !self.expanded
+    }
+    fn items(&self) -> &[Item] {
+        if self.compact() { &self.short } else { LIST }
+    }
+    fn resize(&mut self, win: &Window, cx: &mut Context<Self>) {
+        let area = cx.global::<Core>().desktop.work_area_at(self.anchor);
+        let rows = self.compact().then_some(self.short.len());
+        position(
+            native_id(win),
+            bounds(area, self.anchor, win.scale_factor(), rows, self.confirm),
+            cx,
+        );
+        self.cursor = None;
+        self.scroll = ScrollHandle::new();
+        cx.notify();
+    }
+    fn toggle(&mut self, win: &Window, cx: &mut Context<Self>) {
+        self.expanded = !self.expanded;
+        self.resize(win, cx);
+    }
+    fn settings(&self, win: &mut Window, cx: &mut Context<Self>) {
+        win.remove_window();
+        cx.defer(crate::settings::open_pin_menu);
+    }
     fn item(&self, (id, glyph, label, hint): Item) -> Item {
         if self.live {
             match id {
@@ -192,7 +281,7 @@ impl Menu {
         if k.key == "escape" {
             if self.confirm {
                 self.confirm = false;
-                cx.notify();
+                self.resize(win, cx);
             } else if !e.is_held {
                 self.dismiss(win, cx);
             }
@@ -201,29 +290,49 @@ impl Menu {
         if self.confirm {
             return;
         }
+        let compact = self.compact();
+        let plain = !k.modifiers.control && !k.modifiers.alt && !k.modifiers.platform;
+        if plain
+            && ((compact && k.key == "right")
+                || (self.expanded && k.key == "left" && self.cursor.is_none())
+                || (compact && k.key == "enter" && self.cursor == Some(self.short.len())))
+        {
+            if !e.is_held {
+                self.toggle(win, cx);
+            }
+            return;
+        }
         let prefs = cx.global::<Prefs>();
+        let columns = if compact { 1 } else { 2 };
         let step: isize = match k.key.as_str() {
-            "up" => -2,
-            "down" => 2,
+            "up" => -columns,
+            "down" => columns,
             "left" => -1,
             "right" => 1,
             "tab" if k.modifiers.shift => -1,
             "tab" => 1,
             _ => 0,
         };
-        if step != 0 && !k.modifiers.control && !k.modifiers.alt && !k.modifiers.platform {
+        if step != 0 && plain {
+            let count = self.items().len() + usize::from(compact);
             let mut index = self
                 .cursor
-                .map_or(if step < 0 { LIST.len() - 1 } else { 0 }, |n| {
+                .map_or(if step < 0 { count - 1 } else { 0 }, |n| {
                     n.wrapping_add_signed(step)
                 });
             // Preserve the column vertically. Skip actions disabled for this pin.
-            while index < LIST.len() {
-                if self.enabled(self.item(LIST[index]).0, prefs) {
+            while index < count {
+                // The last keyboard stop in compact mode is the fixed footer.
+                let entry = self.items().get(index).copied();
+                if entry.is_none_or(|it| self.enabled(self.item(it).0, prefs)) {
                     self.cursor = Some(index);
-                    let row = index / 2;
-                    let separators = [3, 8, 12].into_iter().filter(|i| *i <= row).count();
-                    self.scroll.scroll_to_item(row + separators);
+                    if !compact {
+                        let row = index / 2;
+                        let separators = [3, 8, 12].into_iter().filter(|i| *i <= row).count();
+                        self.scroll.scroll_to_item(row + separators);
+                    } else if entry.is_some() {
+                        self.scroll.scroll_to_item(index);
+                    }
                     cx.notify();
                     break;
                 }
@@ -235,7 +344,10 @@ impl Menu {
             return;
         }
         let op = match k.key.as_str() {
-            "enter" => self.cursor.map(|n| self.item(LIST[n]).0),
+            "enter" => self
+                .cursor
+                .and_then(|n| self.items().get(n))
+                .map(|it| self.item(*it).0),
             "menu" => Some("more"),
             "[" => Some("minus"),
             "]" => Some("plus"),
@@ -274,7 +386,7 @@ impl Menu {
     fn send(&mut self, key: &'static str, win: &mut Window, cx: &mut Context<Self>) {
         if key == "destroy" && !self.confirm {
             self.confirm = true;
-            cx.notify();
+            self.resize(win, cx);
             return;
         }
         let owner = self.owner;
@@ -291,24 +403,41 @@ impl Menu {
 }
 impl Render for Menu {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let compact = self.compact();
+        let settings = dynamic("edit-menu", "settings", "", false)
+            .on_click(cx.listener(|s, _, w, cx| s.settings(w, cx)));
         let mut root = card()
             .size_full()
-            .rounded_none()
-            .p(px(9.))
+            .p(px(if compact && !self.confirm { 6. } else { 9. }))
             .gap(px(3.))
             .shadow_none()
             .font_family(crate::ui::font(cx))
             .track_focus(&self.focus)
-            .on_key_down(cx.listener(Self::key))
-            .child(
+            .on_key_down(cx.listener(Self::key));
+        if !compact || self.confirm {
+            root = root.child(
                 heading("layers", "贴图操作")
+                    .flex_none()
                     .pl(px(8.))
                     .child(spacer())
+                    .when(self.expanded && !self.confirm, |d| {
+                        d.child(
+                            dynamic("collapse", "list", "收起", false)
+                                .on_click(cx.listener(|s, _, w, cx| s.toggle(w, cx))),
+                        )
+                    })
+                    .when(!self.confirm, |d| {
+                        d.child(
+                            dynamic("edit-full-menu", "settings", "", false)
+                                .on_click(cx.listener(|s, _, w, cx| s.settings(w, cx))),
+                        )
+                    })
                     .child(
                         action("dismiss", "close", "", false)
                             .on_click(cx.listener(|s, _, w, cx| s.dismiss(w, cx))),
                     ),
             );
+        }
         if self.confirm {
             let message =
                 "销毁这张贴图并从历史删除关联截图和选区？不会删除你另存的文件或清空系统剪贴板。";
@@ -317,9 +446,9 @@ impl Render for Menu {
                     .justify_end()
                     .gap(px(6.))
                     .child(action("cancel", "", "取消", false).on_click(cx.listener(
-                        |s, _, _, cx| {
+                        |s, _, w, cx| {
                             s.confirm = false;
-                            cx.notify()
+                            s.resize(w, cx)
                         },
                     )))
                     .child(
@@ -331,6 +460,7 @@ impl Render for Menu {
         }
         let mut body = div()
             .id("options")
+            .flex_1()
             .flex()
             .flex_col()
             .min_h_0()
@@ -342,8 +472,9 @@ impl Render for Menu {
                 }
             }))
             .gap(px(2.));
-        for (i, pair) in LIST.chunks(2).enumerate() {
-            if [3, 8, 12].contains(&i) {
+        let columns = if compact { 1 } else { 2 };
+        for (i, pair) in self.items().chunks(columns).enumerate() {
+            if !compact && [3, 8, 12].contains(&i) {
                 body = body.child(
                     div()
                         .flex_none()
@@ -354,10 +485,10 @@ impl Render for Menu {
                 )
             }
             let mut line = row().gap(px(5.)).flex_none();
-            for &(id, glyph, label, hint) in pair {
-                let (id, glyph, label, hint) = self.item((id, glyph, label, hint));
+            for (col, item) in pair.iter().enumerate() {
+                let (id, glyph, label, hint) = self.item(*item);
                 let enabled = self.enabled(id, cx.global::<Prefs>());
-                let focused = self.cursor.is_some_and(|n| self.item(LIST[n]).0 == id);
+                let focused = self.cursor == Some(i * columns + col);
                 let on = self.selected.contains(&id) && enabled;
                 let color = if id == "destroy" {
                     0xb84040
@@ -408,6 +539,78 @@ impl Render for Menu {
             body = body.child(line)
         }
         root = root.child(body);
+        if compact {
+            let focused = self.cursor == Some(self.short.len());
+            root = root
+                .child(div().flex_none().h(px(1.)).mx(px(6.)).bg(tone(HAIR)))
+                .child(
+                    row()
+                        .flex_none()
+                        .h(px(32.))
+                        .gap(px(4.))
+                        .child(
+                            row()
+                                .id("expand")
+                                .flex_1()
+                                .h(px(30.))
+                                .rounded(px(6.))
+                                .cursor_pointer()
+                                .px(px(8.))
+                                .gap(px(6.))
+                                .text_color(tone(TEAL))
+                                .when(focused, |d| d.bg(tone(GREEN)))
+                                .hover(|d| d.bg(tone(HOVER)))
+                                .child(icon("more", TEAL, 16.))
+                                .child("展开全部")
+                                .child(spacer())
+                                .child(icon("arrow-right", TEAL, 15.))
+                                .on_click(cx.listener(|s, _, w, cx| s.toggle(w, cx))),
+                        )
+                        .child(sep())
+                        .child(settings),
+                );
+        }
         root
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{LIST, Rect, bounds, default_items, valid_items};
+
+    #[test]
+    fn short_menu_keeps_order_and_accepts_any_action() {
+        assert!(valid_items(&default_items()));
+        let all = LIST
+            .iter()
+            .rev()
+            .map(|it| it.0.to_string())
+            .collect::<Vec<_>>();
+        assert!(valid_items(&all));
+        assert!(valid_items(&["destroy".into()]));
+    }
+
+    #[test]
+    fn all_menu_states_stay_on_the_clicked_monitor() {
+        for area in [Rect::new(0, 0, 640, 480), Rect::new(640, 36, 1920, 1044)] {
+            let p = (area.x + area.w - 1, area.y + area.h - 1);
+            for sf in [1., 1.5, 2.] {
+                for n in [None, Some(1), Some(6), Some(LIST.len())] {
+                    for confirm in [true, false] {
+                        let r = bounds(area, p, sf, n, confirm);
+                        assert_eq!(r.intersect(area), Some(r));
+                    }
+                }
+            }
+        }
+        let area = Rect::new(0, 0, 1280, 800);
+        assert_eq!(
+            bounds(area, (50, 30), 1., Some(6), false),
+            Rect::new(58, 36, 232, 244)
+        );
+        assert!(
+            bounds(area, (50, 30), 1., Some(1), true).h
+                > bounds(area, (50, 30), 1., Some(1), false).h
+        );
     }
 }
