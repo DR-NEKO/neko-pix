@@ -189,6 +189,7 @@ impl Editor {
     }
 
     pub(super) fn down(&mut self, e: &MouseDownEvent, win: &mut Window, cx: &mut Context<Self>) {
+        self.interactive = true;
         if self.entry.is_some() {
             self.commit_text(win, cx);
             return;
@@ -310,6 +311,10 @@ impl Editor {
 
     pub(super) fn track(&mut self, e: &MouseMoveEvent, win: &mut Window, cx: &mut Context<Self>) {
         let old = self.cursor();
+        if self.preview.is_some() && self.pointer != self.view(win).to_source(e.position) {
+            self.interactive = true;
+            cx.notify();
+        }
         let was_magnified = self.magnify;
         let previous = self.selected.is_none().then(|| self.candidate());
         self.pointer = self.view(win).to_source(e.position);
@@ -466,6 +471,7 @@ impl Editor {
         }
     }
     pub(super) fn scroll(&mut self, e: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
+        self.interactive = true;
         let dy = f32::from(e.delta.pixel_delta(px(18.)).y);
         if dy.abs() < 0.1 || self.drag.is_some() || self.panel.is_some() || self.entry.is_some() {
             return;
@@ -1046,6 +1052,7 @@ impl Editor {
         Ok(())
     }
     pub(super) fn key(&mut self, e: &KeyDownEvent, win: &mut Window, cx: &mut Context<Self>) {
+        self.interactive = true;
         if self.saving.is_some() || self.codes.is_some() {
             return;
         }

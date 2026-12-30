@@ -729,6 +729,18 @@ fn main() -> Result<()> {
     let Some(listener) = primary(&first)? else {
         return Ok(());
     };
+    // Large, short-lived screenshot and renderer buffers should not raise
+    // glibc's adaptive heap threshold for the rest of this desktop session.
+    // Preserve explicit allocator tuning by the user or distribution.
+    #[cfg(target_env = "gnu")]
+    if std::env::var_os("MALLOC_MMAP_THRESHOLD_").is_none()
+        && std::env::var_os("GLIBC_TUNABLES").is_none()
+    {
+        // SAFETY: a supported process-local glibc option before worker startup.
+        unsafe {
+            libc::mallopt(libc::M_MMAP_THRESHOLD, 1024 * 1024);
+        }
+    }
     let desktop = xdesktop::Desktop::open()?;
     let clip = Clipboard::new()?;
     let (tx, rx) = async_channel::bounded(24);

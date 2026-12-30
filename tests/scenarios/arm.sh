@@ -22,10 +22,30 @@ images=("$folder"/*.png)
 convert "${images[0]}" -format '%[fx:p{218,119}.r>.9&&p{218,119}.g<.5]' info: |grep -qx 1
 echo "OK  ARM64 real window, passive hotkey, selection, arrow, above and saved pixels"
 
+if [[ $suite == arm ]];then
+    # Invoke the native preview from a clean, full-screen fixture. The
+    # first Ctrl+C after mapping must copy its pixels, not a stale selection.
+    xdotool key Escape sleep 2 mousemove 610 380
+    snapshot arm-desktop
+    printf 'reset' | xclip -selection clipboard -i >"$results/reset.log" 2>&1
+    xdotool key ctrl+1
+    wait_arm '^截图 · NekoPix$' >/dev/null
+    xdotool key ctrl+c
+    for _ in {1..150};do
+        # xclip can successfully return the previous plain-text marker
+        # even when asked for image/png. Wait for a real PNG signature.
+        if timeout 6 xclip -selection clipboard -o -t image/png >"$results/arm-copy.png" 2>/dev/null &&
+            [[ $(head -c 8 "$results/arm-copy.png" | od -An -tx1 | tr -d ' \n') == 89504e470d0a1a0a ]];then break;fi
+        sleep .4
+    done
+    compare -metric AE "$results/arm-desktop.png" "$results/arm-copy.png" null: 2>"$results/arm-copy.diff"
+    echo 'OK  ARM64 Ctrl+C copied the full hovered window without overlays'
+fi
+
 # Optional end-to-end ARM engine runs use the caller's native AArch64
 # Tesseract (or an emulated copy) and an installed Chinese language pack.
 if [[ "${ARM_EXTRA:-0}" == 1 ]];then
-    xdotool key Escape sleep 2
+    if [[ $suite != arm ]];then xdotool key Escape sleep 2;fi
     "$app" capture --rect "270,$((87+yoff)),400,83"
     wait_arm '^截图 · NekoPix$' >/dev/null
     sleep 5

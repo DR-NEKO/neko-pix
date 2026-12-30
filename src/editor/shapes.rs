@@ -341,7 +341,7 @@ impl Editor {
             .cursor(CursorStyle::Crosshair)
             .child(
                 pad_layer(l, t, w, h).child(
-                    img(self.texture.clone())
+                    img(self.base_texture())
                         .size_full()
                         .object_fit(ObjectFit::Fill),
                 ),

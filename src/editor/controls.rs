@@ -178,20 +178,28 @@ impl Editor {
             34.
         };
         let command = if id == "video" { "video-options" } else { id };
-        let disabled =
-            (id == "undo" && !self.marks.can_undo()) || (id == "redo" && !self.marks.can_redo());
+        let unavailable = match id {
+            "undo" if !self.marks.can_undo() => Some("暂无可撤销的标注"),
+            "redo" if !self.marks.can_redo() => Some("暂无可重做的标注"),
+            _ => None,
+        };
+        let disabled = unavailable.is_some();
         action(id, glyph, "", selected)
             .min_w(px(w))
             .w(px(w))
             .px_0()
             .h(px(34.))
             .on_hover(cx.listener(move |s, hover: &bool, _, cx| {
-                let key = crate::shortcuts::Scope::Editor.title(
-                    command,
-                    key,
-                    &cx.global::<Prefs>().shortcuts,
-                );
-                s.show_hint(tip, key, *hover, cx)
+                let key = if *hover && !disabled {
+                    crate::shortcuts::Scope::Editor.title(
+                        command,
+                        key,
+                        &cx.global::<Prefs>().shortcuts,
+                    )
+                } else {
+                    String::new()
+                };
+                s.show_hint(unavailable.unwrap_or(tip), key, *hover, cx)
             }))
             .when(id == "scroll", |d| {
                 d.on_mouse_down(
@@ -213,7 +221,8 @@ impl Editor {
             })
             .when(disabled, |b| b.opacity(0.35).cursor(CursorStyle::Arrow))
             .when(!disabled, |b| {
-                b.on_click(cx.listener(move |s, _, win, cx| s.act(command, win, cx)))
+                b.active(|s| s.opacity(0.74))
+                    .on_click(cx.listener(move |s, _, win, cx| s.act(command, win, cx)))
             })
     }
 

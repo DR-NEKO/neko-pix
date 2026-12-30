@@ -1,4 +1,4 @@
-"""Measure real X11 Ctrl+1 → first visible candidate and Ctrl+C → unmap.
+"""Measure Ctrl+1 → visible candidate and Ctrl+C → X11 owner, PNG reader and unmap.
 Run only from tests/smoke-x11.sh, never against the user's session.
 """
 import ctypes as c
@@ -11,6 +11,7 @@ import struct
 import subprocess
 import sys
 import time
+import tempfile
 
 pid, directory = sys.argv[1:]
 out = Path(directory)
@@ -41,6 +42,10 @@ key = lambda name: code(d, bind(X, "XStringToKeysym", U, S)(name.encode()))
 legacy = bool(os.getenv("NPIX_BENCH_LEGACY"))
 ctrl, alt, one, copy = map(key, ("Control_L", "Alt_L", "a" if legacy else "1", "c"))
 x, y, w, h = (width - 658) // 2, (height - 372) // 2, 658, 372
+if os.getenv("NPIX_BENCH_LARGE"):
+    x, y, w, h = 64, 64, width - 128, height - 128
+selection = bind(X, "XInternAtom", U, P, S, I)(d, b"CLIPBOARD", 0)
+owner = bind(X, "XGetSelectionOwner", U, P, U)
 background = 0x28508F
 # A borderless override-redirect client is independent of WM titlebar themes.
 win = bind(X, "XCreateSimpleWindow", U, P, U, I, I, I, I, I, U, U)(
@@ -103,7 +108,8 @@ def summary(values):
         ("p95", sorted(values)[math.ceil(.95 * len(values)) - 1]), ("max", max(values)))}
 
 
-time.sleep(.55)
+idle = float(os.environ.get("NPIX_BENCH_IDLE", "0"))
+time.sleep(.55 + idle)
 before = samples()
 print(f"{width}x{height} sample {list(map(hex, before))}", flush=True)
 assert before[1] == background
@@ -112,7 +118,10 @@ assert 2 <= count <= 100
 bench = {"screen": [width, height], "cycles": count, "before_MiB": mem()}
 fd_dir = Path("/proc") / pid / "fd"
 bench["fds_before"] = len(list(fd_dir.iterdir()))
-visible, closed = [], []
+visible, closed, ownership, read = [], [], [], []
+bench["selection"] = [w, h]
+bench["extra_idle_s"] = idle
+bench["pause_before_copy_s"] = float(os.getenv("NPIX_BENCH_PAUSE", 0))
 for i in range(count + 1):
     # A stale selection cannot satisfy the clipboard assertion.
     subprocess.run(["xclip", "-selection", "clipboard", "-i"], input=b"reset",
@@ -123,11 +132,33 @@ for i in range(count + 1):
         bench["open_MiB"] = mem()
     else:
         visible.append(shown)
-    gone = until(stroke(copy), lambda rgb: rgb == before)
+    if pause := float(os.getenv("NPIX_BENCH_PAUSE", 0)):
+        time.sleep(pause)
+    previous = owner(d, selection)
+    sink = tempfile.TemporaryFile()
+    start = stroke(copy)
+    gone = ready = reader = fetched = None
+    while gone is None or fetched is None:
+        if ready is None and owner(d, selection) not in (0, previous):
+            ready = round((time.monotonic_ns() - start) / 1e6, 2)
+            reader = subprocess.Popen(["xclip", "-selection", "clipboard", "-o", "-t", "image/png"],
+                                      stdout=sink)
+        if fetched is None and reader and reader.poll() is not None:
+            fetched = round((time.monotonic_ns() - start) / 1e6, 2)
+        if gone is None and samples() == before:
+            gone = round((time.monotonic_ns() - start) / 1e6, 2)
+        assert time.monotonic_ns() - start < 5e9, "clipboard not updated"
+        time.sleep(.0015 if ready is None else .0005)
+    assert reader.returncode == 0
+    sink.seek(0)
+    data = sink.read()
+    sink.close()
     if i:
         closed.append(gone)
-    data = subprocess.check_output(["xclip", "-selection", "clipboard", "-o", "-t", "image/png"],
-                                   timeout=4)
+        ownership.append(ready)
+        read.append(fetched)
+    else:
+        bench["first_read_ms"] = fetched
     assert data[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">II", data[16:24]) == (w, h)
     if i == 0:
         (out / "candidate.png").write_bytes(data)
@@ -139,8 +170,8 @@ for i in range(count + 1):
 # Verify all source pixels outside the measurement loop.
 pixels = subprocess.check_output(["convert", str(out / "candidate.png"), "-depth", "8", "rgba:-"])
 assert pixels == bytes([40, 80, 143, 255]) * (w * h)
-bench.update({"visible_ms": summary(visible), "close_ms": summary(closed), "after_MiB": mem()})
-time.sleep(.55)
+bench.update({"copy_owner_ms": summary(ownership), "copy_read_ms": summary(read), "visible_ms": summary(visible), "close_ms": summary(closed), "after_MiB": mem()})
+time.sleep(.55 + idle)
 begin = stat()
 time.sleep(1)
 bench["idle_cpu_one_core_pct"] = round(100 * (stat() - begin), 1)

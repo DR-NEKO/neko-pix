@@ -164,17 +164,45 @@ impl Desktop {
     }
 
     fn is_ours(&self, id: Window) -> bool {
-        let pid = |win| self.property(win, self.atoms._NET_WM_PID, AtomEnum::CARDINAL);
+        self.owned_by_us(
+            id,
+            self.property(id, self.atoms._NET_WM_PID, AtomEnum::CARDINAL),
+        )
+    }
+    fn owned_by_us(&self, id: Window, owner: Option<u32>) -> bool {
         let ours = Some(std::process::id());
-        if let Some(owner) = pid(id) {
+        if let Some(owner) = owner {
             return Some(owner) == ours;
         }
         // Reparenting window managers often put the client inside a frame.
-        self.conn
-            .query_tree(id)
-            .ok()
-            .and_then(|cookie| cookie.reply().ok())
-            .is_some_and(|tree| tree.children.iter().any(|&child| pid(child) == ours))
+        let Ok(request) = self.conn.query_tree(id) else {
+            return false;
+        };
+        let Ok(tree) = request.reply() else {
+            return false;
+        };
+        // Some WMs attach a separate child for every frame decoration.
+        // Queue bounded batches instead of waiting for each property.
+        tree.children.chunks(128).any(|children| {
+            let pending: Vec<_> = children
+                .iter()
+                .filter_map(|&child| {
+                    self.conn
+                        .get_property(
+                            false,
+                            child,
+                            self.atoms._NET_WM_PID,
+                            AtomEnum::CARDINAL,
+                            0,
+                            1,
+                        )
+                        .ok()
+                })
+                .collect();
+            pending
+                .into_iter()
+                .any(|c| c.reply().ok().and_then(|p| p.value32()?.next()) == ours)
+        })
     }
 
     pub fn windows(&self) -> Vec<WindowRect> {
@@ -207,6 +235,9 @@ impl Desktop {
                     id,
                     self.conn.get_geometry(id).ok()?,
                     self.conn
+                        .get_property(false, id, self.atoms._NET_WM_PID, AtomEnum::CARDINAL, 0, 1)
+                        .ok()?,
+                    self.conn
                         .get_property(
                             false,
                             id,
@@ -221,13 +252,13 @@ impl Desktop {
             .collect();
         visible
             .into_iter()
-            .filter_map(|(id, geometry, kind)| {
+            .filter_map(|(id, geometry, pid, kind)| {
                 let g = geometry.reply().ok()?;
                 let kind = kind.reply().ok().and_then(|p| p.value32()?.next());
                 if g.width <= 1
                     || g.height <= 1
                     || kind == Some(self.atoms._NET_WM_WINDOW_TYPE_DESKTOP)
-                    || self.is_ours(id)
+                    || self.owned_by_us(id, pid.reply().ok().and_then(|p| p.value32()?.next()))
                 {
                     return None;
                 }

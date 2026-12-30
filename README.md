@@ -1,33 +1,35 @@
 # NekoPix · Linux 截图与贴图
 
-**0.9.2 预览版**　Rust + GPUI 0.3 + x11rb。目标为 Ubuntu GNOME 原生 X11，包括普通 amd64 主机和 Jetson Orin NX arm64。支持截图、贴图、标注、提字、长截图、录屏剪辑、自由选区、画布美化、多图拼接、动图、公式贴图、实时窗口贴图、悬浮条和组合动作。两个架构均可构建 Debian 安装包。0.9.2 的 arm64 验证使用本地 QEMU。早期版本在 JetPack 7.2.2-b56 的 Orin NX 上实测过隔离 GNOME X11、板载 H.264 编码、双轨录音和剪辑。本版变化见 [0.9.2 截图响应与后台内存](docs/0.9.2-截图响应与后台内存.md)，录屏平台范围见 [0.4 录屏与剪辑](docs/0.4-录屏与剪辑.md)。
+**0.9.3 预览版**　Rust + GPUI 0.3 + x11rb。目标为 Ubuntu GNOME 原生 X11，包括普通 amd64 主机和 Jetson Orin NX arm64。支持截图、贴图、标注、提字、长截图、录屏剪辑、自由选区、画布美化、多图拼接、动图、公式贴图、实时窗口贴图、悬浮条和组合动作。两个架构均可构建 Debian 安装包。0.9.3 的 arm64 验证使用本地 QEMU。早期版本在 JetPack 7.2.2-b56 的 Orin NX 上实测过隔离 GNOME X11、板载 H.264 编码、双轨录音和剪辑。本版变化见 [0.9.3 快速复制与资源回收](docs/0.9.3-快速复制与资源回收.md)，录屏平台范围见 [0.4 录屏与剪辑](docs/0.4-录屏与剪辑.md)。
 
-![在合成桌面上框选、画箭头和选择操作](docs/screenshots/v91/arrow.png)
+![截图工具栏和复制快捷键提示](docs/screenshots/v93/tooltip.png)
 
 ## 安装和启动
 
-从 [GitHub Release v0.9.2](https://github.com/DR-NEKO/neko-pix/releases/tag/v0.9.2) 下载与系统架构对应的安装包和 [SHA256 校验清单](https://github.com/DR-NEKO/neko-pix/releases/download/v0.9.2/neko-pix-0.9.2.sha256)。可用 `dpkg --print-architecture` 查看架构。请先用 `echo "$XDG_SESSION_TYPE"` 确认当前会话为 `x11`。Ubuntu 登录界面的齿轮菜单里可选择可用的 Xorg 会话。本版不会抓取 Wayland 或 XWayland 桌面。
+从 [GitHub Release v0.9.3](https://github.com/DR-NEKO/neko-pix/releases/tag/v0.9.3) 下载与系统架构对应的安装包和 [SHA256 校验清单](https://github.com/DR-NEKO/neko-pix/releases/download/v0.9.3/neko-pix-0.9.3.sha256)。可用 `dpkg --print-architecture` 查看架构。请先用 `echo "$XDG_SESSION_TYPE"` 确认当前会话为 `x11`。Ubuntu 登录界面的齿轮菜单里可选择可用的 Xorg 会话。本版不会抓取 Wayland 或 XWayland 桌面。
 
 在下载目录中执行以下命令。若要从源码生成本机安装包，见[开发与测试](#开发与测试)。
 
 ```bash
-pkg="neko-pix_0.9.2_$(dpkg --print-architecture).deb"
+pkg="neko-pix_0.9.3_$(dpkg --print-architecture).deb"
 test -f "$pkg" &&
-  grep -F "  $pkg" neko-pix-0.9.2.sha256 | sha256sum -c - &&
+  grep -F "  $pkg" neko-pix-0.9.3.sha256 | sha256sum -c - &&
   sudo apt install "./$pkg" &&
   neko-pix
 ```
 
 | 安装包 | 本次构建要求 | 运行环境 |
 |---|---|---|
-| [`neko-pix_0.9.2_amd64.deb`](https://github.com/DR-NEKO/neko-pix/releases/download/v0.9.2/neko-pix_0.9.2_amd64.deb) | x86_64，glibc ≥ 2.35 | Ubuntu 22.04 / 24.04 的 Xorg 桌面为首轮目标 |
-| [`neko-pix_0.9.2_arm64.deb`](https://github.com/DR-NEKO/neko-pix/releases/download/v0.9.2/neko-pix_0.9.2_arm64.deb) | aarch64，glibc ≥ 2.39 | 按 Ubuntu 24.04 系列构建，Orin NX 上需保留原厂显卡驱动 |
+| [`neko-pix_0.9.3_amd64.deb`](https://github.com/DR-NEKO/neko-pix/releases/download/v0.9.3/neko-pix_0.9.3_amd64.deb) | x86_64，glibc ≥ 2.35 | Ubuntu 22.04 / 24.04 的 Xorg 桌面为首轮目标 |
+| [`neko-pix_0.9.3_arm64.deb`](https://github.com/DR-NEKO/neko-pix/releases/download/v0.9.3/neko-pix_0.9.3_arm64.deb) | aarch64，glibc ≥ 2.39 | 按 Ubuntu 24.04 系列构建，Orin NX 上需保留原厂显卡驱动 |
 
 APT 会安装 Tesseract 中英文语言包、中文字体及其他运行依赖，并推荐用于打印预览的 evince。amd64 版依赖 FFmpeg。arm64 请查看下方的媒体工具说明。图形环境需要可用的 Vulkan 或 OpenGL 驱动。可直接在应用列表搜索 NekoPix。关闭面板后仍可用全局快捷键，重新打开应用回到面板。要结束后台进程，使用面板下方「退出」或运行 `neko-pix quit`。结束前先停止录屏并等待导出完成。
 
 ## 常用操作
 
-按 **Ctrl+1** 唤起截图，拖出选区并松开鼠标，单按 **2** 贴到桌面。按 **Ctrl+C** 则复制并退出截图。已有剪贴板内容可直接按 **Ctrl+Alt+P** 贴出。
+按 **Ctrl+1** 唤起截图，拖出选区并松开鼠标，单按 **2** 贴到桌面。按 **Ctrl+C** 则复制并退出截图。候选框已经对准目标窗口时，可以省去拖选，直接按 **Ctrl+C** 或 **2**。已有剪贴板内容可直接按 **Ctrl+Alt+P** 贴出。
+
+常用快捷键的用户可用 `neko-pix background` 启动。此时不会打开主面板。对准窗口后立刻复制，可以省去整屏纹理上传和编辑器渲染器初始化。拖动鼠标会立即进入编辑。
 
 | 在哪里 | 怎么操作 |
 |---|---|
@@ -123,7 +125,7 @@ CARGO_PROFILE_RELEASE_OPT_LEVEL=1 cargo build --release --locked
 scripts/package-deb.sh target/release/neko-pix dist
 ```
 
-[0.9.2 截图响应与后台内存](docs/0.9.2-截图响应与后台内存.md) · [0.9.1 快捷贴图与性能](docs/0.9.1-快捷贴图与性能.md) · [0.9 桌面兼容与性能](docs/0.9-桌面兼容与性能.md) · [0.8 窗口贴图与键鼠操作](docs/0.8-窗口贴图与键鼠操作.md) · [0.7 悬浮条与组合动作](docs/0.7-悬浮条与组合动作.md) · [0.6 拼图与公式贴图](docs/0.6-拼图与公式贴图.md) · [0.5 自由选区与美化](docs/0.5-自由选区与美化.md) · [0.4 录屏与剪辑](docs/0.4-录屏与剪辑.md) · [0.3 识别、长图与验证](docs/0.3-识别与长图.md) · [0.2 验证记录](docs/0.2-截图与贴图.md) · [前版验证及环境说明](docs/预览版验证.md) · [界面调研](docs/界面调研与交互.md) · [功能对照与验收](docs/功能对照与验收.md) · [平台与交付](docs/平台与交付计划.md)
+[0.9.3 快速复制与资源回收](docs/0.9.3-快速复制与资源回收.md) · [0.9.2 截图响应与后台内存](docs/0.9.2-截图响应与后台内存.md) · [0.9.1 快捷贴图与性能](docs/0.9.1-快捷贴图与性能.md) · [0.9 桌面兼容与性能](docs/0.9-桌面兼容与性能.md) · [0.8 窗口贴图与键鼠操作](docs/0.8-窗口贴图与键鼠操作.md) · [0.7 悬浮条与组合动作](docs/0.7-悬浮条与组合动作.md) · [0.6 拼图与公式贴图](docs/0.6-拼图与公式贴图.md) · [0.5 自由选区与美化](docs/0.5-自由选区与美化.md) · [0.4 录屏与剪辑](docs/0.4-录屏与剪辑.md) · [0.3 识别、长图与验证](docs/0.3-识别与长图.md) · [0.2 验证记录](docs/0.2-截图与贴图.md) · [前版验证及环境说明](docs/预览版验证.md) · [界面调研](docs/界面调研与交互.md) · [功能对照与验收](docs/功能对照与验收.md) · [平台与交付](docs/平台与交付计划.md)
 
 ## 与正式版目标的距离
 

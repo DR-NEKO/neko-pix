@@ -1,4 +1,5 @@
 // NekoPix modification: allow an initial frame before creating the X11 GPU surface.
+// NekoPix modification: release per-window X11 resources even on partial setup.
 // NekoPix changes (Apache-2.0): expose text focus to XIM and honor its preedit caret.
 use anyhow::{Context as _, anyhow};
 use x11rb::connection::RequestConnection;
@@ -14,7 +15,7 @@ use gpui::{
 };
 use gpui_renderer_wgpu::{CompositorGpuHint, WgpuRenderer, WgpuSurfaceConfig};
 
-use gpui_util::{ResultExt, collections::FxHashSet, maybe};
+use gpui_util::{ResultExt, collections::FxHashSet};
 use raw_window_handle as rwh;
 use x11rb::{
     connection::Connection,
@@ -257,6 +258,36 @@ pub struct Callbacks {
     button_layout_changed: Option<Box<dyn FnMut()>>,
 }
 
+/// DestroyWindow doesn't free a custom colormap or SYNC counter. Record each
+/// resource only after creation succeeds, never the screen's default colormap.
+struct WindowResources {
+    xcb: Rc<XCBConnection>,
+    window: Option<xproto::Window>,
+    colormap: Option<xproto::Colormap>,
+    counter: Option<sync::Counter>,
+}
+
+impl Drop for WindowResources {
+    fn drop(&mut self) {
+        let xcb = &*self.xcb;
+        // Queue all requests before checking them to share the X11 round trip.
+        // An already-destroyed window must not prevent the other releases.
+        let window = self.window.map(|id| xcb.destroy_window(id));
+        let counter = self.counter.map(|id| sync::destroy_counter(xcb, id));
+        let colormap = self.colormap.map(|id| xcb.free_colormap(id));
+        if let Some(request) = window {
+            check_reply(|| "X11 DestroyWindow failed.", request).log_err();
+        }
+        if let Some(request) = counter {
+            check_reply(|| "X11 sync DestroyCounter failed.", request).log_err();
+        }
+        if let Some(request) = colormap {
+            check_reply(|| "X11 FreeColormap failed.", request).log_err();
+        }
+        xcb_flush(xcb);
+    }
+}
+
 pub struct X11WindowState {
     parent: Option<X11WindowStatePtr>,
     children: FxHashSet<xproto::Window>,
@@ -266,13 +297,16 @@ pub struct X11WindowState {
     x_root_window: xproto::Window,
     x_screen_index: usize,
     visual_id: u32,
-    pub(crate) counter_id: sync::Counter,
     pub(crate) last_sync_counter: Option<sync::Int64>,
     bounds: Bounds<Pixels>,
     scale_factor: f32,
     /// Taken when the window is dropped. Its GPU objects use the X connection, so they mustn't
     /// outlive the window, which a display mode switch relies on.
     renderer: Option<WgpuRenderer>,
+    preview_atlas: Option<Arc<crate::initial_popup::PreviewAtlas>>,
+    pending_renderer: Option<Box<dyn FnOnce() -> anyhow::Result<WgpuRenderer>>>,
+    // Drop after the renderer even if set_wm_properties fails during setup.
+    resources: Option<WindowResources>,
     display: Rc<dyn PlatformDisplay>,
     input_handler: Option<PlatformInputHandler>,
     appearance: WindowAppearance,
@@ -501,6 +535,12 @@ impl X11WindowState {
         };
         log::info!("Using {:?}", visual);
 
+        let mut resources = WindowResources {
+            xcb: xcb.clone(),
+            window: None,
+            colormap: None,
+            counter: None,
+        };
         let colormap = if visual.colormap != 0 {
             visual.colormap
         } else {
@@ -510,6 +550,7 @@ impl X11WindowState {
                 || format!("X11 CreateColormap failed. id: {}", id),
                 xcb.create_colormap(xproto::ColormapAlloc::NONE, id, visual_set.root, visual.id),
             )?;
+            resources.colormap = Some(id);
             id
         };
 
@@ -567,8 +608,8 @@ impl X11WindowState {
             ),
         )?;
 
-        // Collect errors during setup, so that window can be destroyed on failure.
-        let setup_result = maybe!({
+        resources.window = Some(x_window);
+        {
             let pid = std::process::id();
             check_reply(
                 || "X11 ChangeProperty for _NET_WM_PID failed.",
@@ -651,15 +692,7 @@ impl X11WindowState {
                 }
             }
 
-            let parent = if params.kind == WindowKind::Dialog
-                && let Some(parent) = parent_window
-            {
-                parent.add_child(x_window);
-
-                Some(parent)
-            } else {
-                None
-            };
+            let parent = parent_window.filter(|_| params.kind == WindowKind::Dialog);
 
             if params.kind == WindowKind::Dialog {
                 // _NET_WM_WINDOW_TYPE_DIALOG indicates that this is a dialog (floating) window
@@ -710,6 +743,7 @@ impl X11WindowState {
                 || "X11 sync CreateCounter failed.",
                 sync::create_counter(xcb, sync_request_counter, sync::Int64 { lo: 0, hi: 0 }),
             )?;
+            resources.counter = Some(sync_request_counter);
 
             check_reply(
                 || "X11 ChangeProperty32 setting sync request counter failed.",
@@ -771,7 +805,9 @@ impl X11WindowState {
                     scale_factor,
                 );
             }
-            let mut renderer = {
+            let surface = xcb.clone();
+            let start = move || -> anyhow::Result<WgpuRenderer> {
+                let xcb = &surface;
                 let raw_window = RawWindow {
                     connection: as_raw_xcb_connection::AsRawXcbConnection::as_raw_xcb_connection(
                         xcb,
@@ -791,14 +827,26 @@ impl X11WindowState {
                     transparent: false,
                     preferred_present_mode: None,
                 };
-                WgpuRenderer::new(gpu_context, &raw_window, config, compositor_gpu)?
+                let mut renderer =
+                    WgpuRenderer::new(gpu_context, &raw_window, config, compositor_gpu)?;
+                renderer.set_subpixel_layout(is_bgr);
+                Ok(renderer)
             };
-
-            renderer.set_subpixel_layout(is_bgr);
+            let mut pending_renderer: Option<Box<dyn FnOnce() -> anyhow::Result<WgpuRenderer>>> =
+                None;
+            let (renderer, preview_atlas) = if crate::initial_popup::holding(x_window) {
+                pending_renderer = Some(Box::new(start));
+                (None, Some(Arc::default()))
+            } else {
+                (Some(start()?), None)
+            };
 
             // Set max window size hints based on the GPU's maximum texture dimension.
             // This prevents the window from being resized larger than what the GPU can render.
-            let max_texture_size = renderer.max_texture_size();
+            // Only fixed-size capture popups can have a pending renderer.
+            let max_texture_size = renderer
+                .as_ref()
+                .map_or(8192, WgpuRenderer::max_texture_size);
             let mut size_hints = WmSizeHints::new();
             if let Some(size) = params.window_min_size {
                 size_hints.min_size =
@@ -851,7 +899,9 @@ impl X11WindowState {
                 visual_id: visual.id,
                 bounds: bounds.to_pixels(scale_factor),
                 scale_factor,
-                renderer: Some(renderer),
+                renderer,
+                pending_renderer,
+                preview_atlas,
                 atoms: *atoms,
                 input_handler: None,
                 active: false,
@@ -871,20 +921,10 @@ impl X11WindowState {
                 last_insets: [0, 0, 0, 0],
                 edge_constraints: None,
                 accesskit_adapter: None,
-                counter_id: sync_request_counter,
+                resources: Some(resources),
                 last_sync_counter: None,
             })
-        });
-
-        if setup_result.is_err() {
-            check_reply(
-                || "X11 DestroyWindow failed while cleaning it up after setup failure.",
-                xcb.destroy_window(x_window),
-            )?;
-            xcb_flush(xcb);
         }
-
-        setup_result
     }
 
     fn content_size(&self) -> Size<Pixels> {
@@ -904,18 +944,10 @@ impl Drop for X11Window {
 
         // The renderer's GPU objects use the X connection, and a display mode switch closes the
         // connection once no window is left in the client's window map, so both go now.
+        state.pending_renderer.take();
+        state.preview_atlas.take();
         state.renderer.take();
-
-        maybe!({
-            check_reply(
-                || "X11 DestroyWindow failure.",
-                self.0.xcb.destroy_window(self.0.x_window),
-            )?;
-            xcb_flush(&self.0.xcb);
-
-            anyhow::Ok(())
-        })
-        .log_err();
+        state.resources.take();
         let client = state.client.clone();
         let executor = state.executor.clone();
         drop(state);
@@ -977,7 +1009,31 @@ impl X11Window {
 
         let state = ptr.state.borrow_mut();
         ptr.set_wm_properties(state)?;
+        if let Some(parent) = &ptr.state.borrow().parent {
+            parent.add_child(x_window);
+        }
 
+        if ptr.state.borrow().pending_renderer.is_some() {
+            let weak = Rc::downgrade(&ptr.state);
+            crate::initial_popup::on_finish(x_window, move || {
+                let inner = weak.upgrade().context("preview window closed")?;
+                let start = inner
+                    .borrow_mut()
+                    .pending_renderer
+                    .take()
+                    .context("renderer unavailable")?;
+                let mut renderer = start()?;
+                let mut state = inner.borrow_mut();
+                renderer.update_transparency(state.is_transparent());
+                let atlas = state
+                    .preview_atlas
+                    .as_ref()
+                    .context("preview atlas unavailable")?;
+                let _ = atlas.0.set(renderer.sprite_atlas().clone());
+                state.renderer = Some(renderer);
+                Ok(())
+            });
+        }
         Ok(Self(ptr))
     }
 
@@ -1347,10 +1403,12 @@ impl X11WindowStatePtr {
                 renderer.update_drawable_size(gpu_size);
             }
             let result = (is_resize, state.content_size(), state.scale_factor);
-            if let Some(value) = state.last_sync_counter.take() {
+            if let Some(value) = state.last_sync_counter.take()
+                && let Some(counter) = state.resources.as_ref().and_then(|r| r.counter)
+            {
                 check_reply(
                     || "X11 sync SetCounter failed.",
-                    sync::set_counter(&self.xcb, state.counter_id, value),
+                    sync::set_counter(&self.xcb, counter, value),
                 )?;
             }
             result
@@ -1794,6 +1852,9 @@ impl PlatformWindow for X11Window {
     }
 
     fn draw(&self, scene: &Scene) {
+        if crate::initial_popup::holding(self.0.x_window) {
+            return;
+        }
         let mut inner = self.0.state.borrow_mut();
         let inner = &mut *inner;
         let Some(renderer) = &mut inner.renderer else {
@@ -1828,6 +1889,9 @@ impl PlatformWindow for X11Window {
     }
 
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
+        if let Some(atlas) = self.0.state.borrow().preview_atlas.as_ref() {
+            return atlas.clone();
+        }
         self.0
             .state
             .borrow()

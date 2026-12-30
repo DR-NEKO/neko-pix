@@ -85,6 +85,20 @@ impl Rect {
         out
     }
     pub fn crop(&self, image: &RgbaImage) -> RgbaImage {
+        // Copy contiguous rows for the usual in-bounds selection. Keep
+        // imageops' clipping behaviour on partially off-screen rectangles.
+        if self.valid() && self.intersect(Self::of(image)) == Some(*self) {
+            let stride = image.width() as usize * 4;
+            let row = self.w as usize * 4;
+            let mut start = self.y as usize * stride + self.x as usize * 4;
+            let mut out = Vec::with_capacity(row * self.h as usize);
+            for _ in 0..self.h {
+                out.extend_from_slice(&image.as_raw()[start..start + row]);
+                start += stride;
+            }
+            return RgbaImage::from_raw(self.w as u32, self.h as u32, out)
+                .expect("one complete RGBA row per selection line");
+        }
         imageops::crop_imm(
             image,
             self.x as u32,
@@ -164,6 +178,19 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn crop_preserves_padding_edges_and_alpha() {
+        let image = RgbaImage::from_fn(17, 9, |x, y| {
+            image::Rgba([x as u8, y as u8, 55, (x * y) as u8])
+        });
+        for (x, y, w, h) in [(0, 0, 17, 9), (2, 1, 7, 3), (16, 8, 1, 1), (1, 1, 17, 9)] {
+            let expected = imageops::crop_imm(&image, x, y, w, h).to_image();
+            assert_eq!(
+                Rect::new(x as i32, y as i32, w as i32, h as i32).crop(&image),
+                expected
+            );
+        }
+    }
     #[test]
     fn reverse_drag_and_resize() {
         let r = Rect::from_points((35, 60), (10, 20));

@@ -89,7 +89,9 @@ pub struct Editor {
     recording: Option<crate::media::Request>,
     base: Arc<RgbaImage>,
     meta: Meta,
-    texture: Arc<RenderImage>,
+    texture: std::cell::OnceCell<Arc<RenderImage>>,
+    preview: Option<std::rc::Rc<gpui_platform_linux::PopupFrame>>,
+    interactive: bool,
     marked: Option<Arc<RenderImage>>,
     patch: Option<(Rect, Arc<RenderImage>)>,
     marks: Annotations,
@@ -168,6 +170,7 @@ enum Source {
 }
 
 pub fn open(spec: Capture, with_cursor: bool, cx: &mut App) -> anyhow::Result<()> {
+    let start = std::time::Instant::now();
     let d = &cx.global::<Core>().desktop;
     let source = if !with_cursor
         && !spec.screen
@@ -181,7 +184,12 @@ pub fn open(spec: Capture, with_cursor: bool, cx: &mut App) -> anyhow::Result<()
     } else {
         Source::Ready(Box::new(Document::new(d.screenshot(with_cursor)?)))
     };
+    let frozen = start.elapsed();
     let targets = Targets::new(d);
+    log::info!(
+        "X11 capture frozen {frozen:?}, targets ready {:?}",
+        start.elapsed()
+    );
     launch(source, targets, None, spec, None, None, cx);
     Ok(())
 }
@@ -342,17 +350,19 @@ fn launch(
             targets.current(pointer, area),
             prefs.accent,
             prefs.dim,
+            cx.background_executor().clone(),
         ))
     } else {
         None
     };
+    let ticket = initial.clone();
     let win = cx.open_window(opts, move |win, cx| {
         let (doc, texture) = match (source, preview) {
-            (Source::Ready(doc), Preview::Texture(tex)) => (*doc, tex),
+            (Source::Ready(doc), Preview::Texture(tex)) => (*doc, tex.into()),
             (Source::Snapshot(frame), _) => {
                 // Read only the original pixmap, even if the desktop changed
-                // during renderer creation. Never sample our own window.
-                let image = match frame.pixels(&cx.global::<Core>().desktop) {
+                // during window creation. Never sample our own window.
+                let image = match frame.pixels() {
                     Ok(img) => img,
                     Err(err) => {
                         win.remove_window();
@@ -360,8 +370,7 @@ fn launch(
                         RgbaImage::new(1, 1)
                     }
                 };
-                let texture = texture_ref(&image);
-                (Document::new(image), texture)
+                (Document::new(image), Default::default())
             }
             _ => unreachable!("preview belongs to its source"),
         };
@@ -389,7 +398,9 @@ fn launch(
                 if this.base.len() >= 2 * 1024 * 1024 {
                     crate::reclaim_after_idle(cx);
                 }
-                cx.drop_image(this.texture.clone(), None);
+                if let Some(texture) = this.texture.take() {
+                    cx.drop_image(texture, None);
+                }
                 if let Some((_, img)) = this.patch.take() {
                     cx.drop_image(img, None)
                 }
@@ -398,7 +409,27 @@ fn launch(
                 }
             })
             .detach();
+            // Keep the native preview while dispatching any queued hotkeys.
+            // A click or movement promotes it to a complete interactive scene
+            // immediately, even if the timer has not fired.
+            let preview = ticket.filter(|frame| frame.visible());
+            if preview.is_some() {
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_millis(110))
+                        .await;
+                    let _ = this.update(cx, |s, cx| {
+                        if s.preview.is_some() {
+                            s.interactive = true;
+                            cx.notify();
+                        }
+                    });
+                })
+                .detach();
+            }
             Editor {
+                preview,
+                interactive: false,
                 returning: false,
                 focus,
                 recording,
@@ -467,6 +498,9 @@ fn launch(
     .detach()
 }
 impl Editor {
+    fn base_texture(&self) -> Arc<RenderImage> {
+        self.texture.get_or_init(|| texture_ref(&self.base)).clone()
+    }
     fn view(&self, win: &Window) -> View {
         let sz = win.viewport_size();
         let (w, h) = (f32::from(sz.width), f32::from(sz.height));

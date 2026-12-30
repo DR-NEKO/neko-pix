@@ -24,13 +24,19 @@ fn color(rgb: u32, alpha: u16) -> Color {
 /// Keep the original pixels on the server until the capture window is
 /// mapped. The dim overlay is painted on a different pixmap. Reading the
 /// root after mapping would include the overlay itself.
+#[derive(Clone)]
 pub struct Frozen {
+    snapshot: Arc<Snapshot>,
+    pending: std::rc::Rc<std::cell::OnceCell<std::sync::mpsc::Receiver<Result<RgbaImage>>>>,
+}
+
+struct Snapshot {
     conn: Arc<RustConnection>,
     id: Pixmap,
     width: u16,
     height: u16,
 }
-impl Drop for Frozen {
+impl Drop for Snapshot {
     fn drop(&mut self) {
         let _ = self.conn.free_pixmap(self.id);
         let _ = self.conn.flush();
@@ -48,6 +54,11 @@ impl Frozen {
             .context("unknown root visual")?;
         ensure!(
             screen.root_depth == 24
+                && c.setup().image_byte_order == ImageOrder::LSB_FIRST
+                && c.setup()
+                    .pixmap_formats
+                    .iter()
+                    .any(|f| f.depth == 24 && f.bits_per_pixel == 32)
                 && [visual.red_mask, visual.green_mask, visual.blue_mask]
                     == [0xff0000, 0xff00, 0xff],
             "unsupported root"
@@ -57,59 +68,116 @@ impl Frozen {
         let (width, height) = (g.width, g.height);
         ensure!(width.max(height) <= 8192, "oversize preview");
         let id = c.generate_id()?;
-        c.create_pixmap(24, id, root, width, height)?.check()?;
-        let snapshot = Self {
+        let create = c.create_pixmap(24, id, root, width, height)?;
+        let snapshot = Snapshot {
             conn: d.conn.clone(),
             id,
             width,
             height,
         };
         let gc = c.generate_id()?;
-        c.create_gc(
+        let context = c.create_gc(
             gc,
             id,
             &CreateGCAux::new()
                 .subwindow_mode(SubwindowMode::INCLUDE_INFERIORS)
                 .graphics_exposures(0),
-        )?
-        .check()?;
+        )?;
         let copy = c.copy_area(root, id, gc, 0, 0, 0, 0, width, height);
         c.free_gc(gc)?;
         // The popup uses GPUI's separate connection. Finish the copy before
         // handing its XID to that connection.
+        c.get_input_focus()?.reply()?;
+        create.check()?;
+        context.check()?;
         copy?.check()?;
-        Ok(snapshot)
+        Ok(Self {
+            snapshot: Arc::new(snapshot),
+            pending: Default::default(),
+        })
     }
     pub fn area(&self) -> Rect {
-        Rect::new(0, 0, self.width.into(), self.height.into())
+        Rect::new(
+            0,
+            0,
+            self.snapshot.width.into(),
+            self.snapshot.height.into(),
+        )
     }
-    pub fn pixels(self, d: &Desktop) -> Result<RgbaImage> {
-        let reply = self
-            .conn
-            .get_image(
-                ImageFormat::Z_PIXMAP,
-                self.id,
-                0,
-                0,
-                self.width,
-                self.height,
-                u32::MAX,
-            )?
-            .reply()?;
-        let visual = self.conn.setup().roots[d.screen].root_visual;
-        d.decode(self.area(), visual, reply)
+    // Start only after mapping the candidate. GPUI can finish window setup
+    // concurrently. Both paths keep the pixmap alive until readback ends.
+    fn prefetch(&self, executor: &gpui::BackgroundExecutor) {
+        let (send, recv) = std::sync::mpsc::sync_channel(1);
+        if self.pending.set(recv).is_ok() {
+            let snapshot = self.snapshot.clone();
+            executor
+                .spawn(async move {
+                    let _ = send.send(snapshot.read());
+                })
+                .detach();
+        }
+    }
+    pub fn pixels(self) -> Result<RgbaImage> {
+        if let Some(receiver) = self.pending.get() {
+            return receiver.recv().context("截图读取任务中断")?;
+        }
+        self.snapshot.read()
+    }
+}
+
+impl Snapshot {
+    fn read(&self) -> Result<RgbaImage> {
+        // Bounded replies keep x11rb's receive buffer small even on 4K
+        // displays. All strips come from one frozen pixmap, never live root.
+        let (w, h) = (usize::from(self.width), usize::from(self.height));
+        let rows = (512 * 1024 / (w * 4)).max(1);
+        let mut result = Vec::with_capacity(w * h);
+        let mut requests = Vec::new();
+        for y in (0..h).step_by(rows) {
+            let count = rows.min(h - y);
+            requests.push((
+                count,
+                self.conn.get_image(
+                    ImageFormat::Z_PIXMAP,
+                    self.id,
+                    0,
+                    y as i16,
+                    self.width,
+                    count as u16,
+                    u32::MAX,
+                )?,
+            ));
+        }
+        self.conn.flush()?;
+        for (count, request) in requests {
+            // GetImage's fixed 32-byte reply header precedes the packed
+            // ZPixmap. Avoid the protocol decoder's second copy into a Vec.
+            let reply = request.raw_reply()?;
+            ensure!(
+                reply.len() == 32 + w * count * 4 && reply[1] == 24,
+                "截图像素不完整"
+            );
+            result.extend(
+                reply[32..]
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|&[b, g, r, _]| [r, g, b, 255]),
+            );
+        }
+        RgbaImage::from_raw(w as u32, h as u32, result.into_flattened()).context("截图像素不完整")
     }
 }
 
 #[derive(Clone)]
 pub enum Preview {
     Texture(Arc<RenderImage>),
-    Frozen(Pixmap, u16, u16),
+    Frozen(Frozen),
 }
 
 impl From<&Frozen> for Preview {
     fn from(s: &Frozen) -> Self {
-        Self::Frozen(s.id, s.width, s.height)
+        Self::Frozen(s.clone())
     }
 }
 
@@ -118,14 +186,17 @@ pub fn prepare(
     selection: Rect,
     accent: u32,
     dim: u8,
+    executor: gpui::BackgroundExecutor,
 ) -> std::rc::Rc<gpui_platform_linux::PopupFrame> {
+    let start = std::time::Instant::now();
     gpui_platform_linux::initial_popup_frame(ID, move |xcb, id, depth, scale| {
+        let setup = start.elapsed();
         let (w, h) = match &image {
             Preview::Texture(tex) => {
                 let size = tex.size(0);
                 (size.width.0 as u16, size.height.0 as u16)
             }
-            Preview::Frozen(_, w, h) => (*w, *h),
+            Preview::Frozen(s) => (s.snapshot.width, s.snapshot.height),
         };
         ensure!(
             matches!(depth, 24 | 32)
@@ -156,10 +227,14 @@ pub fn prepare(
         let picture = xcb.generate_id()?;
         xcb.create_pixmap(depth, pixmap, id, w, h)?.check()?;
         let drawn = (|| -> Result<()> {
-            xcb.render_create_picture(picture, pixmap, fmt.id, &CreatePictureAux::default())?
-                .check()?;
+            let mut pending = vec![xcb.render_create_picture(
+                picture,
+                pixmap,
+                fmt.id,
+                &CreatePictureAux::default(),
+            )?];
             let copied = (|| -> Result<()> {
-                match image {
+                match &image {
                     Preview::Texture(tex) => {
                         let gc = xcb.generate_id()?;
                         xcb.create_gc(gc, pixmap, &CreateGCAux::new())?.check()?;
@@ -174,7 +249,7 @@ pub fn prepare(
                         xcb.free_gc(gc)?;
                         sent?;
                     }
-                    Preview::Frozen(id, _, _) => {
+                    Preview::Frozen(s) => {
                         // XRender supplies opaque alpha when expanding RGB24
                         // into the GPUI window's usual ARGB32 visual.
                         let rgb = formats
@@ -192,13 +267,12 @@ pub fn prepare(
                             })
                             .context("no RGB24 format")?;
                         let source = xcb.generate_id()?;
-                        xcb.render_create_picture(
+                        pending.push(xcb.render_create_picture(
                             source,
-                            id,
+                            s.snapshot.id,
                             rgb.id,
                             &CreatePictureAux::default(),
-                        )?
-                        .check()?;
+                        )?);
                         let copy = xcb.render_composite(
                             PictOp::SRC,
                             source,
@@ -214,8 +288,7 @@ pub fn prepare(
                             h,
                         );
                         xcb.render_free_picture(source)?;
-                        copy?.check()?;
-                        log::info!("Presented X11 snapshot before readback");
+                        pending.push(copy?);
                     }
                 }
                 Ok(())
@@ -232,25 +305,34 @@ pub fn prepare(
                 )
             });
             xcb.render_free_picture(picture)?;
-            overlay?;
+            pending.extend(overlay?);
             // GPUI's bounds are logical. Full-screen capture geometry is physical,
             // even if the HiDPI scale is fractional.
-            xcb.configure_window(
+            let configure = xcb.configure_window(
                 id,
                 &ConfigureWindowAux::new()
                     .x(0)
                     .y(0)
                     .width(u32::from(w))
                     .height(u32::from(h)),
-            )?
-            .check()?;
+            )?;
+            // Never attach the pixmap until all drawing requests succeeded.
+            // GPUI may still map the window on the normal fallback path.
+            xcb.get_input_focus()?.reply()?;
+            for request in pending {
+                request.check()?;
+            }
+            configure.check()?;
             xcb.change_window_attributes(
                 id,
                 &ChangeWindowAttributesAux::new().background_pixmap(pixmap),
             )?
             .check()?;
-            xcb.map_window(id)?.check()?;
-            xcb.set_input_focus(InputFocus::PARENT, id, x11rb::CURRENT_TIME)?;
+            let mapped = xcb.map_window(id)?;
+            let focused = xcb.set_input_focus(InputFocus::PARENT, id, x11rb::CURRENT_TIME)?;
+            xcb.get_input_focus()?.reply()?;
+            mapped.check()?;
+            focused.check()?;
             xcb.change_window_attributes(
                 id,
                 &ChangeWindowAttributesAux::new().background_pixmap(x11rb::NONE),
@@ -259,6 +341,12 @@ pub fn prepare(
         })();
         xcb.free_pixmap(pixmap)?;
         xcb.flush()?;
+        if drawn.is_ok()
+            && let Preview::Frozen(frame) = image
+        {
+            log::info!("X11 popup setup {setup:?}, mapped {:?}", start.elapsed());
+            frame.prefetch(&executor);
+        }
         drawn
     })
 }
@@ -314,7 +402,7 @@ fn draw(
     fg: Color,
     dim: Color,
     scale: f32,
-) -> Result<()> {
+) -> Result<Vec<x11rb::cookie::VoidCookie<'_, XCBConnection>>> {
     let (l, t, u, v) = (r.x, r.y, r.x + r.w, r.y + r.h);
     let (w, h) = (i32::from(w), i32::from(h));
     let rect = |x, y, right: i32, bottom: i32| Rectangle {
@@ -323,8 +411,9 @@ fn draw(
         width: (right - x) as u16,
         height: (bottom - y) as u16,
     };
+    let mut pending = Vec::with_capacity(2);
     if dim.alpha > 0 {
-        c.render_fill_rectangles(
+        pending.push(c.render_fill_rectangles(
             PictOp::OVER,
             pic,
             dim,
@@ -334,11 +423,10 @@ fn draw(
                 rect(0, t, l, v),
                 rect(u, t, w, v),
             ],
-        )?
-        .check()?;
+        )?);
     }
     let p = scale.round().max(1.) as i32;
-    c.render_fill_rectangles(
+    pending.push(c.render_fill_rectangles(
         PictOp::SRC,
         pic,
         fg,
@@ -348,7 +436,6 @@ fn draw(
             rect(l - p, t - p, l + p, v + p),
             rect(u - p, t - p, u + p, v + p),
         ],
-    )?
-    .check()?;
-    Ok(())
+    )?);
+    Ok(pending)
 }

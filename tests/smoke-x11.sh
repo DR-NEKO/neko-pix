@@ -72,7 +72,9 @@ if [[ $suite == sound* ]];then
     export PULSE_SINK=output
 fi
 if [[ $suite == ime* || $suite == gnome-ime* ]]; then source tests/ime-start.sh; fi
-"$app" >"$results/console.log" 2>&1 &
+launch=()
+if [[ $suite == background-latency ]];then launch=(background);fi
+"$app" "${launch[@]}" >"$results/console.log" 2>&1 &
 pid=$!
 cleanup(){
     timeout 6 "$app" quit || true

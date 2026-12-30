@@ -278,6 +278,19 @@ impl Render for Editor {
         if self.dirty || self.selected.is_none() {
             self.probe = Default::default();
         }
+        let waiting = self.preview.is_some()
+            && !self.interactive
+            && !self.magnify
+            && self.selected.is_none()
+            && self.drag.is_none();
+        if !waiting
+            && let Some(frame) = self.preview.take()
+            && let Err(err) = frame.finish()
+        {
+            win.remove_window();
+            cx.defer(move |cx| crate::report(format!("截图渲染器无法启动  {err}"), cx));
+            return div();
+        }
         if self.cutting.is_some() {
             return self.cut_view(v, cx);
         }
@@ -296,13 +309,16 @@ impl Render for Editor {
             self.dirty = false;
         }
         let (left, top, iw, ih) = v.rect(self.area());
-        let mut canvas = div().absolute().inset_0().bg(rgb(0x212934)).child(
-            layer(left, top, iw, ih).child(
-                img(self.texture.clone())
-                    .size_full()
-                    .object_fit(ObjectFit::Fill),
-            ),
-        );
+        let mut canvas = div().absolute().inset_0();
+        if !waiting {
+            canvas = canvas.bg(rgb(0x212934)).child(
+                layer(left, top, iw, ih).child(
+                    img(self.base_texture())
+                        .size_full()
+                        .object_fit(ObjectFit::Fill),
+                ),
+            );
+        }
         if let Some(preview) = &self.marked {
             canvas = canvas.child(
                 layer(x, y, w, h)
@@ -315,7 +331,9 @@ impl Render for Editor {
                 layer(x, y, w, h).child(img(patch.clone()).size_full().object_fit(ObjectFit::Fill)),
             );
         }
-        canvas = canvas.child(self.bounds_overlay(v, r, cx.global::<Prefs>()));
+        if !waiting {
+            canvas = canvas.child(self.bounds_overlay(v, r, cx.global::<Prefs>()));
+        }
         let mut root = div()
             .size_full()
             .relative()
@@ -361,6 +379,9 @@ impl Render for Editor {
                     .on_mouse_move(cx.listener(Self::track))
                     .on_mouse_up(MouseButton::Left, cx.listener(Self::up)),
             );
+        if waiting {
+            return root;
+        }
         if self.picker.is_none() && (!self.hidden || self.drag.is_some()) {
             root = root.child(self.size_tag(v, r, cx))
         }
@@ -441,24 +462,42 @@ impl Render for Editor {
         } else if let Some((tip, key)) = self.hover.state.clone()
             && self.drag.is_none()
             && self.panel.is_none()
+            && self.entry.is_none()
+            && !self.hidden
         {
+            use unicode_width::UnicodeWidthStr;
             let p = win.mouse_position();
+            let (sx, sy, sw, _) = self.monitor_at(v, v.to_source(p));
             let x = f32::from(p.x);
             let y = f32::from(p.y);
-            let no_key = key.is_empty();
-            let label = badge().child(tip).when(!no_key, |d| {
-                d.child(div().text_color(rgb(0xa2ecdf)).child(key))
+            let key_width = if key.is_empty() {
+                0.
+            } else {
+                20. + key.width() as f32 * 8.
+            };
+            let width = 20. + tip.width() as f32 * 7. + key_width;
+            let left = (x - width * 0.5).clamp(sx + 6., (sx + sw - width - 6.).max(sx + 6.));
+            let label = badge().child(tip).when(!key.is_empty(), |d| {
+                d.child(
+                    row()
+                        .h(px(19.))
+                        .px(px(5.))
+                        .rounded(px(4.))
+                        .bg(rgba(0x89eed01f))
+                        .text_color(rgb(0xa2ecdf))
+                        .child(key),
+                )
             });
             root = root.child(
                 div()
                     .absolute()
-                    .top(px(if y < 60. { y + 42. } else { y - 61. }))
-                    .left(px((x - 42.).clamp(
-                        6.,
-                        (v.w - (tip.chars().count() as f32 * 13. + if no_key { 28. } else { 96. }))
-                            .max(6.),
-                    )))
-                    .child(label),
+                    .top(px(if y < sy + 67. { y + 42. } else { y - 61. }))
+                    .left(px(left))
+                    .child(label.with_animation(
+                        tip,
+                        Animation::new(std::time::Duration::from_millis(85)),
+                        |label, pct| label.opacity(0.6 + 0.4 * pct),
+                    )),
             )
         }
         if (!self.notice.is_empty() || self.spec.plan.is_some() || self.returning)

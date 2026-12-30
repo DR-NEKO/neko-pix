@@ -491,6 +491,7 @@ pub fn grabbed_motion(
 pub struct HoverHint {
     pub state: Option<(&'static str, String)>,
     delay: Option<(&'static str, Task<()>)>,
+    last_hide: Option<std::time::Instant>,
 }
 impl HoverHint {
     pub fn set<T: 'static>(
@@ -502,28 +503,34 @@ impl HoverHint {
         cx: &mut Context<T>,
     ) {
         let hint = get(view);
+        // GPUI can report the previous button's leave after its neighbour's enter.
+        if !over && hint.delay.as_ref().is_none_or(|v| v.0 != title) {
+            return;
+        }
+        hint.delay = None;
+        if hint.state.take().is_some() {
+            hint.last_hide = Some(std::time::Instant::now());
+            cx.notify();
+        }
         if over {
-            hint.state = None;
+            // Accelerate browsing only after a tip actually appeared. Sweeping
+            // across the toolbar on the way to a click should stay quiet.
+            let recent = hint
+                .last_hide
+                .is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(360));
+            let delay = std::time::Duration::from_millis(if recent { 50 } else { 320 });
             let wait = cx.spawn(async move |weak, cx| {
-                cx.background_executor()
-                    .timer(std::time::Duration::from_millis(320))
-                    .await;
+                cx.background_executor().timer(delay).await;
                 let _ = weak.update(cx, |s, cx| {
                     get(s).state = Some((title, key));
                     cx.notify();
                 });
             });
             hint.delay = Some((title, wait));
-        } else if hint.delay.as_ref().is_some_and(|v| v.0 == title) {
-            hint.clear();
-        } else {
-            return;
         }
-        cx.notify();
     }
     pub fn clear(&mut self) {
-        self.delay = None;
-        self.state = None;
+        *self = Self::default();
     }
 }
 
