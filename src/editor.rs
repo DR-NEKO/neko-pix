@@ -150,6 +150,9 @@ pub struct Editor {
     owner: Option<WindowHandle<Pin>>,
     dirty: bool,
     magnify: bool,
+    auto_lens: bool,
+    format_shift: bool,
+    shift_down: bool,
 }
 
 // Pixel mapping also permits editing a pin at a display-only zoom level.
@@ -456,11 +459,19 @@ fn launch(
             } else {
                 pointer
             };
+            let auto_lens = prefs.auto_lens && owner.is_none() && recording.is_none();
             let interactive = preview.is_some() && current != pointer;
             if preview.is_some() && !interactive {
                 cx.spawn(async move |this, cx| {
                     cx.background_executor()
-                        .timer(std::time::Duration::from_millis(110))
+                        // Allow queued C / Ctrl+C to use the native preview.
+                        // With a stationary cursor show the lens without the
+                        // longer idle delay used for a plain window outline.
+                        .timer(std::time::Duration::from_millis(if auto_lens {
+                            24
+                        } else {
+                            110
+                        }))
                         .await;
                     let _ = this.update(cx, |s, cx| {
                         if s.preview.is_some() {
@@ -530,6 +541,9 @@ fn launch(
                 notice: String::new(),
                 dirty: true,
                 magnify: spec.pick_color,
+                auto_lens,
+                format_shift: false,
+                shift_down: false,
             }
         })
     });
@@ -660,6 +674,16 @@ impl Editor {
             base,
             marks: self.marks.clone(),
         }
+    }
+    // Passive preview never changes the meaning of a click, Tab or wheel.
+    fn preview_lens(&self) -> bool {
+        self.auto_lens
+            && self.selected.is_none()
+            && self.drag.is_none()
+            && self.picker.is_none()
+            && self.entry.is_none()
+            && self.panel.is_none()
+            && self.quick_read.is_none()
     }
     fn sample(&self, p: Pos) -> [u8; 3] {
         let x = p.0.clamp(0, self.area().w - 1);

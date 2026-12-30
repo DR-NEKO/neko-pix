@@ -114,6 +114,7 @@ fn separators(outputs: &[crate::shortcuts::OutputSpec]) -> [usize; 2] {
 
 pub(super) struct Layout {
     pub step: f32,
+    pub action_step: f32,
     pub width: f32,
     pub height: f32,
     pub compact: bool,
@@ -129,19 +130,24 @@ impl Layout {
         let actions = outputs.len().max(1) as f32;
         let separators = separators(outputs);
         let spacing = separators.iter().filter(|pos| **pos > 0).count() as f32 * 11.;
-        let wide = (tools + actions) * step + 12. + 11. + spacing;
+        // Fit the extra picker into the old action strip so the drawing
+        // tools and style popovers stay put. Two-row layouts have room.
+        let mut action_step = step.min(9. * 36. / actions);
+        let wide = tools * step + actions * action_step + 12. + 11. + spacing;
         let compact = wide + 12. > screen;
         let width = if compact {
             step = step
                 .min(((screen - 24.) / tools).floor())
                 .min(((screen - 24. - spacing) / actions).floor())
                 .max(22.);
+            action_step = step;
             (tools * step).max(actions * step + spacing) + 12.
         } else {
             wide
         };
         Self {
             step,
+            action_step,
             width,
             height: if compact { 84. } else { 48. },
             compact,
@@ -159,10 +165,11 @@ mod tests {
     fn toolbar_matches_the_visible_actions_and_separators() {
         let mut prefs = Prefs::default();
         let full = Layout::new(1280., &prefs, &outputs(&prefs, false));
-        assert_eq!(full.separators, [2, 7]);
+        assert_eq!(full.separators, [2, 8]);
         assert_eq!((full.width, full.height), (765., 48.));
+        assert!(full.action_step >= 32.);
         let editing = Layout::new(640., &prefs, &outputs(&prefs, true));
-        assert_eq!(editing.separators, [2, 5]);
+        assert_eq!(editing.separators, [2, 6]);
         assert!(editing.compact && editing.width <= 628.);
         prefs.visible_tools = 1;
         prefs.output_tools = vec!["video".into()];

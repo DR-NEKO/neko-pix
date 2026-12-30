@@ -80,7 +80,10 @@ pub struct Prefs {
     pub auto_pin_ocr: bool,
     pub ocr_lang: crate::ocr::Language,
     pub quick_format: crate::ocr::format::Format,
+    pub auto_lens: bool,
     pub color_format: color::Format,
+    pub color_pairs: Vec<[color::Format; 2]>,
+    pub active_color_pair: usize,
     pub color_template: String,
     pub double_click: Gesture,
     pub middle: Gesture,
@@ -95,6 +98,8 @@ pub struct Prefs {
     pub profiles: crate::workflow::Profiles,
     pub shortcuts: crate::shortcuts::Map,
     pub labels: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    pub toolbar_defaults_version: u8,
     pub output_tools: Vec<String>,
     pub tool_order: Vec<String>,
     pub visible_tools: usize,
@@ -125,7 +130,10 @@ impl Default for Prefs {
             auto_pin_ocr: true,
             ocr_lang: Default::default(),
             quick_format: Default::default(),
+            auto_lens: true,
             color_format: color::Format::Hex,
+            color_pairs: vec![color::DEFAULT_PAIR],
+            active_color_pair: 0,
             color_template: "0x{hex}".into(),
             double_click: Gesture::Copy,
             middle: Gesture::Pin,
@@ -140,6 +148,7 @@ impl Default for Prefs {
             profiles: crate::workflow::defaults(),
             shortcuts: Default::default(),
             labels: Default::default(),
+            toolbar_defaults_version: 1,
             output_tools: crate::shortcuts::default_outputs(),
             tool_order: crate::shortcuts::default_order(),
             visible_tools: 10,
@@ -154,6 +163,9 @@ impl Default for Prefs {
 }
 impl Global for Prefs {}
 impl Prefs {
+    pub fn color_pair(&self) -> [color::Format; 2] {
+        self.color_pairs[self.active_color_pair]
+    }
     pub fn label<'a>(&'a self, scope: &str, id: &str, fallback: &'a str) -> &'a str {
         if self.labels.is_empty() {
             return fallback;
@@ -164,6 +176,10 @@ impl Prefs {
     }
     pub fn checked(mut self) -> Result<Self> {
         use unicode_segmentation::UnicodeSegmentation;
+        if self.toolbar_defaults_version == 0 {
+            crate::shortcuts::migrate_outputs(&mut self.output_tools);
+            self.toolbar_defaults_version = 1;
+        }
         if self.pin_defaults_version == 0 {
             self.pin_defaults_version = 1;
             self.pin_menu_compact = true;
@@ -220,6 +236,11 @@ impl Prefs {
                 && (4..=32).contains(&self.pin_shadow_size)
                 && (10..=100).contains(&self.pin_shadow_opacity),
             "贴图外阴影颜色、大小或不透明度无效"
+        );
+        ensure!(
+            self.active_color_pair < self.color_pairs.len()
+                && self.color_pairs.iter().all(|[a, b]| a != b),
+            "请选择有效的取色切换组，每组须包含两种不同格式"
         );
         ensure!(
             self.color_template.len() <= 180 && !self.color_template.trim().is_empty(),
@@ -352,6 +373,59 @@ mod tests {
             p.output_tools = list.into_iter().map(String::from).collect();
             assert!(p.clone().checked().is_err());
         }
+    }
+    #[test]
+    fn removing_the_picker_survives_a_restart() {
+        let old = r#"{"output_tools":["undo","redo","scroll","video","ocr","pin","save-as","close","copy"]}"#;
+        let mut prefs = serde_json::from_str::<Prefs>(old)
+            .unwrap()
+            .checked()
+            .unwrap();
+        assert_eq!(prefs.output_tools, crate::shortcuts::default_outputs());
+        prefs.output_tools.retain(|s| s != "pick-color");
+        let loaded = serde_json::from_slice::<Prefs>(&serde_json::to_vec(&prefs).unwrap()).unwrap();
+        assert_eq!(loaded.checked().unwrap(), prefs);
+    }
+    #[test]
+    fn color_pairs_require_two_distinct_formats_and_an_active_group() {
+        use crate::color::Format::*;
+        let mut p = serde_json::from_str::<Prefs>("{}")
+            .unwrap()
+            .checked()
+            .unwrap();
+        assert_eq!(p.color_pair(), [Hex, Rgb]);
+        p.color_pairs.push([Hsl, Custom]);
+        p.active_color_pair = 1;
+        let saved = serde_json::to_string(&p).unwrap();
+        let loaded = serde_json::from_str::<Prefs>(&saved)
+            .unwrap()
+            .checked()
+            .unwrap();
+        assert_eq!(loaded.color_pair(), [Hsl, Custom]);
+        assert_eq!(loaded.color_format, Hex);
+        for groups in [r#"[["Hex"]]"#, r#"[["Hex","Rgb","Hsl"]]"#] {
+            assert!(
+                serde_json::from_str::<Prefs>(&format!(r#"{{"color_pairs":{groups}}}"#)).is_err()
+            );
+        }
+        p.color_pairs.pop();
+        assert!(p.clone().checked().is_err());
+        p.active_color_pair = 0;
+        p.color_pairs[0] = [Hex, Hex];
+        assert!(p.clone().checked().is_err());
+        p.color_pairs.clear();
+        assert!(p.checked().is_err());
+    }
+    #[test]
+    fn auto_lens_defaults_on_and_can_be_disabled() {
+        let mut p = serde_json::from_str::<Prefs>("{}")
+            .unwrap()
+            .checked()
+            .unwrap();
+        assert!(p.auto_lens);
+        p.auto_lens = false;
+        let loaded = serde_json::from_slice::<Prefs>(&serde_json::to_vec(&p).unwrap()).unwrap();
+        assert!(!loaded.checked().unwrap().auto_lens);
     }
     #[test]
     fn compact_pin_menu_settings_roundtrip_and_validate() {

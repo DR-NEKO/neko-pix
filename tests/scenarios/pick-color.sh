@@ -35,7 +35,7 @@ press Return
 expect 'hsl(166, 66%, 61%)'
 shot
 snapshot toolbar
-click 461 63
+click 1015 503
 sample
 press 1 .2
 xdotool click 1

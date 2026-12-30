@@ -624,6 +624,8 @@ mod tests {
         assert!(p.tool_order[10..].iter().any(|s| s == "move"));
         p.clone().checked().unwrap();
         let g = Group::Actions;
+        assert!(g.toggle(&mut p, "print").is_err());
+        g.toggle(&mut p, "pick-color").unwrap();
         g.toggle(&mut p, "print").unwrap();
         assert!(g.toggle(&mut p, "save").is_err());
         p.output_tools = vec!["save".to_owned()];

@@ -12,7 +12,7 @@ sleep 5
 xdotool mousemove 254 "$((85+yoff))" mousedown 1 sleep .4 mousemove 1210 "$((468+yoff))" sleep 1 mouseup 1 sleep 2 key a sleep .7 mousemove 546 "$((158+yoff))" mousedown 1 sleep .5 mousemove 398 "$((248+yoff))" sleep 1 mouseup 1 sleep 2
 wait_pixels root selection "p{472,$((204+yoff))}.r>.9&&p{472,$((204+yoff))}.g<.5"
 if [[ $suite == gnomearm-compact ]];then
-    xdotool key F2 sleep .8 mousemove --window "$field" 56 100 sleep .6 key Tab sleep .6 key Return
+    xdotool mousemove 1015 "$((503+yoff))" sleep .4 click 1 sleep .8 mousemove --window "$field" 56 100 sleep .6 key Shift_L sleep .6 key c
     wait_text sampled 'rgb(88, 221, 191)'
     [[ $(cat "$results/sampled.txt") == 'rgb(88, 221, 191)' ]]
     echo 'OK  ARM64 picker samples an undimmed RGB pixel without losing the arrow'

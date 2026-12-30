@@ -471,21 +471,137 @@ impl Preferences {
             section("界面").child(theme),
             self.anchor_settings(cx),
             section("选框").child(accents).child(dim),
+            self.color_pairs(cx),
             self.color_picker(cx),
             self.pin_shadow_settings(cx),
         ]
     }
+    fn color_pairs(&self, cx: &Context<Self>) -> Div {
+        use crate::color::{DEFAULT_PAIR, FORMATS};
+        let index = self.draft.active_color_pair;
+        let count = self.draft.color_pairs.len();
+        let pair = self.draft.color_pair();
+        let groups = row()
+            .gap(px(6.))
+            .child(
+                chip("pair-prev", "", "上一组", false)
+                    .when(count == 1, |d| d.opacity(0.4).cursor_default())
+                    .when(count > 1, |d| {
+                        d.on_click(cx.listener(move |s, _, _, cx| {
+                            s.draft.active_color_pair = (index + count - 1) % count;
+                            cx.notify()
+                        }))
+                    }),
+            )
+            .child(format!("{} / {count}", index + 1))
+            .child(
+                chip("pair-next", "", "下一组", false)
+                    .when(count == 1, |d| d.opacity(0.4).cursor_default())
+                    .when(count > 1, |d| {
+                        d.on_click(cx.listener(move |s, _, _, cx| {
+                            s.draft.active_color_pair = (index + 1) % count;
+                            cx.notify()
+                        }))
+                    }),
+            )
+            .child(spacer())
+            .child(
+                chip("pair-add", "plus", "新建组", false).on_click(cx.listener(|s, _, _, cx| {
+                    s.draft.active_color_pair = s.draft.color_pairs.len();
+                    s.draft.color_pairs.push(DEFAULT_PAIR);
+                    s.color_slot = 0;
+                    cx.notify()
+                })),
+            )
+            .child(
+                chip("pair-delete", "trash", "删除组", false)
+                    .when(count == 1, |d| d.opacity(0.4).cursor_default())
+                    .when(count > 1, |d| {
+                        d.on_click(cx.listener(move |s, _, _, cx| {
+                            s.draft.color_pairs.remove(index);
+                            s.draft.active_color_pair = index.min(count - 2);
+                            cx.notify()
+                        }))
+                    }),
+            );
+        let [_, r, g, b] = self.draft.accent.to_be_bytes();
+        let template = self.fields.text(8, cx);
+        let mut slots = row().w_full().gap(px(8.));
+        for (i, f) in pair.into_iter().enumerate() {
+            let active = self.color_slot == i;
+            slots = slots.child(
+                div()
+                    .id(("color-slot", i))
+                    .flex_1()
+                    .min_w_0()
+                    .p(px(9.))
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(tone(if active { TEAL } else { HAIR }))
+                    .bg(tone(if active { GREEN } else { WHITE }))
+                    .cursor_pointer()
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child(format!(
+                        "{}　{}",
+                        i + 1,
+                        f.name()
+                    )))
+                    .child(
+                        div()
+                            .truncate()
+                            .child(f.value([r, g, b], (320, 180), &template)),
+                    )
+                    .on_click(cx.listener(move |s, _, _, cx| {
+                        s.color_slot = i;
+                        cx.notify()
+                    })),
+            );
+        }
+        let mut formats = div().flex().flex_col().gap(px(3.));
+        for (j, chunk) in FORMATS.chunks(5).enumerate() {
+            let mut line = row().w_full().gap(px(4.));
+            for (i, &f) in chunk.iter().enumerate() {
+                line = line.child(
+                    dynamic(
+                        ("pair-format", j * 5 + i),
+                        "",
+                        f.name(),
+                        f == pair[self.color_slot],
+                    )
+                    .flex_1()
+                    .min_w_0()
+                    .on_click(cx.listener(move |s, _, _, cx| {
+                        let pair = &mut s.draft.color_pairs[s.draft.active_color_pair];
+                        if pair[1 - s.color_slot] == f {
+                            pair.swap(0, 1);
+                        } else {
+                            pair[s.color_slot] = f;
+                        }
+                        cx.notify();
+                    })),
+                );
+            }
+            formats = formats.child(line);
+        }
+        section("Shift 切换组")
+            .child(groups)
+            .child(slots)
+            .child(formats)
+            .child(muted(
+                "点选上方一项，再选格式。选中另一项的格式可对调顺序。应用后使用当前组。",
+            ))
+    }
     fn color_picker(&self, cx: &Context<Self>) -> Div {
         use crate::color::{FORMATS, Format};
         let current = self.draft.color_format;
-        let capture = self.fields.text(0, cx);
-        let picker = Scope::Editor.binding("pick-color", "f2", &self.draft.shortcuts);
-        let start = if picker.is_empty() {
-            "在主面板点击「取色」".into()
-        } else if capture.is_empty() {
-            format!("截图时按 {}", home::readable(&picker))
+        let key = Scope::Editor.binding("color", "c", &self.draft.shortcuts);
+        let [a, b] = self.draft.color_pair().map(Format::name);
+        let hint = if key.is_empty() {
+            format!("轻按 Shift 切换 {a} 和 {b}。可在快捷键设置中绑定「复制色值」。")
         } else {
-            format!("按 {capture} 后按 {}", home::readable(&picker))
+            format!(
+                "轻按 Shift 切换 {a} 和 {b}，按 {} 复制色值。关闭后可按住 Alt 查看。",
+                home::readable(&key)
+            )
         };
         let mut formats = div().flex().flex_col().gap(px(3.));
         for group in FORMATS.chunks(5) {
@@ -520,8 +636,9 @@ impl Preferences {
                     .bg(rgb(self.draft.accent)),
             )
             .child(div().flex_1().min_w_0().truncate().child(example));
-        section("取色器")
-            .child(muted(format!("{start}，滚轮或 Tab 切换格式，单击复制。")))
+        section("取色器 · 初始格式")
+            .child(toggle!(cx, self, auto_lens, "截图时自动显示放大镜和色值"))
+            .child(muted(hint))
             .child(formats)
             .child(preview)
             .when(current == Format::Rgba, |d| {
@@ -531,7 +648,10 @@ impl Preferences {
                 d.child(muted("CMYK 为近似值，未使用印刷色彩配置。"))
             })
             .when(
-                current == Format::Custom || template.trim().is_empty() || template.len() > 180,
+                current == Format::Custom
+                    || self.draft.color_pair().contains(&Format::Custom)
+                    || template.trim().is_empty()
+                    || template.len() > 180,
                 |d| {
                     d.child(row().child(self.fields.field(8, "自定义模板")))
                         .child(muted("可用 {hex}  {hex_lower}  {r}  {g}  {b}  {x}  {y}"))

@@ -314,6 +314,7 @@ pub const OUTPUTS: &[OutputSpec] = &[
     ("redo", "redo", "重做", "Ctrl+Y"),
     ("scroll", "scroll", "长截图 · 右键横向", "L"),
     ("video", "video", "录屏选项 · 右键快录", "Shift+G"),
+    ("pick-color", "eyedropper", "取色器", "F2"),
     ("ocr", "ocr", "文字识别", "Shift+C"),
     ("pin", "pin", "贴到屏幕", "2"),
     ("save-as", "save-as", "另存为 · 右键快存", "Ctrl+S"),
@@ -332,10 +333,18 @@ pub const OUTPUTS: &[OutputSpec] = &[
     ("watermark", "droplet", "水印", "Shift+W"),
     ("cutout", "lasso", "自由选区", "Shift+X"),
     ("live", "live", "窗口贴图", "Alt+W"),
-    ("pick-color", "eyedropper", "取色器", "F2"),
 ];
 pub fn default_outputs() -> Vec<String> {
-    OUTPUTS[..9].iter().map(|item| item.0.to_owned()).collect()
+    OUTPUTS[..10].iter().map(|item| item.0.to_owned()).collect()
+}
+
+/// Only upgrade the exact layout written by 0.9.9 and 0.9.10.
+pub fn migrate_outputs(items: &mut Vec<String>) {
+    if items.iter().map(String::as_str).eq([
+        "undo", "redo", "scroll", "video", "ocr", "pin", "save-as", "close", "copy",
+    ]) {
+        items.insert(4, "pick-color".into());
+    }
 }
 pub fn outputs(prefs: &Prefs, editing: bool) -> Vec<OutputSpec> {
     let mut entries: Vec<_> = prefs
@@ -363,6 +372,26 @@ pub fn ordered(prefs: &Prefs) -> Vec<crate::editor::ToolSpec> {
 #[cfg(test)]
 mod tests {
     use super::{Prefs, Scope, display};
+    #[test]
+    fn picker_upgrades_only_the_old_default_and_is_available_when_editing() {
+        let mut items = super::default_outputs();
+        assert_eq!(items.remove(4), "pick-color");
+        let mut reordered = items.clone();
+        reordered.swap(0, 1);
+        let original = reordered.clone();
+        super::migrate_outputs(&mut reordered);
+        assert_eq!(reordered, original);
+        super::migrate_outputs(&mut items);
+        super::migrate_outputs(&mut items);
+        assert_eq!(items, super::default_outputs());
+        for editing in [false, true] {
+            assert!(
+                super::outputs(&Prefs::default(), editing)
+                    .iter()
+                    .any(|item| item.0 == "pick-color" && item.1 == "eyedropper")
+            );
+        }
+    }
     #[test]
     fn two_pins_only_in_the_capture_editor_and_preserves_old_bindings() {
         let mut p = Prefs::default();

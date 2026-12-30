@@ -59,7 +59,7 @@ impl Editor {
             (0., 0., v.w, v.h)
         }
     }
-    fn lens(&self, v: View) -> Div {
+    fn lens(&self, v: View, prefs: &Prefs) -> Div {
         let (x, y) = self.pointer;
         let (mx, my) = v.pos((x, y));
         let (sx, sy, sw, sh) = self.monitor_at(v, self.pointer);
@@ -73,7 +73,7 @@ impl Editor {
         } else {
             my + 18.
         };
-        let mut lens = div()
+        let lens = div()
             .absolute()
             .left(px(left.clamp(sx + 2., (sx + sw - 249.).max(sx + 2.))))
             .top(px(top.clamp(sy + 2., (sy + sh - 222.).max(sy + 2.))))
@@ -84,30 +84,41 @@ impl Editor {
             .text_size(px(12.))
             .text_color(rgb(WHITE))
             .shadow_lg();
-        for dy in -4..=4 {
-            let mut line = row();
-            for dx in -9..=9 {
-                let [r, g, b] = self.sample((x + dx, y + dy));
-                let color = u32::from_be_bytes([0, r, g, b]);
-                line = line.child(
-                    div()
-                        .size(px(13.))
-                        .bg(rgb(color))
-                        .border_1()
-                        .border_color(rgba(0x16222b22))
-                        .when(dx == 0 || dy == 0, |d| d.border_color(rgba(0x12bd9d66)))
-                        .when(dx == 0 && dy == 0, |d| {
-                            let luma = 299 * u32::from(r) + 587 * u32::from(g) + 114 * u32::from(b);
-                            d.border_2().border_color(rgb(if luma > 135_000 {
-                                0x0b1622
-                            } else {
-                                WHITE
-                            }))
-                        }),
-                )
-            }
-            lens = lens.child(line)
-        }
+        // A single canvas keeps 171 grid cells out of GPUI's layout tree.
+        let samples: [[u8; 3]; 19 * 9] = std::array::from_fn(|i| {
+            self.sample((x + (i % 19) as i32 - 9, y + (i / 19) as i32 - 4))
+        });
+        let grid = gpui::canvas(
+            |_, _, _| (),
+            move |bounds, _, win, _| {
+                for (i, [r, g, b]) in samples.into_iter().enumerate() {
+                    let (col, row) = (i % 19, i / 19);
+                    let origin =
+                        bounds.origin + point(px((13 * col) as f32), px((13 * row) as f32));
+                    let (stroke, ink) = if col == 9 && row == 4 {
+                        let luma = 299 * u32::from(r) + 587 * u32::from(g) + 114 * u32::from(b);
+                        (2., rgb(if luma > 135_000 { 0x0b1622 } else { WHITE }))
+                    } else if col == 9 || row == 4 {
+                        (1., rgba(0x12bd9d66))
+                    } else {
+                        (1., rgba(0x16222b22))
+                    };
+                    win.paint_quad(quad(
+                        Bounds::new(origin, size(px(13.), px(13.))),
+                        px(0.),
+                        rgb(u32::from_be_bytes([0, r, g, b])),
+                        px(stroke),
+                        ink,
+                        BorderStyle::Solid,
+                    ));
+                }
+            },
+        )
+        .w_full()
+        .h(px(117.))
+        .flex_none();
+        let lens = lens.child(grid);
+        let passive = self.preview_lens();
         let [r, g, b] = self.sample(self.pointer);
         lens.child(
             row()
@@ -138,8 +149,47 @@ impl Editor {
                 .text_size(px(11.))
                 .text_color(rgb(0xc1d3df))
                 .child(format!("{x}, {y}"))
-                .child(format!("{} · 滚轮 / Tab", self.format.name())),
+                .child(
+                    if passive || matches!(self.picker, Some(Picker::Clipboard)) {
+                        format!(
+                            "{} · Shift 切到 {}",
+                            self.format.name(),
+                            self.format.quick_toggle(prefs.color_pair()).name()
+                        )
+                    } else {
+                        format!("{} · 滚轮 / Tab", self.format.name())
+                    },
+                ),
         )
+        .when(passive, |d| {
+            let key = crate::shortcuts::Scope::Editor.binding("color", "c", &prefs.shortcuts);
+            let label = if key.is_empty() {
+                "Alt + 滚轮切换格式".into()
+            } else {
+                format!(
+                    "{}  复制{}",
+                    crate::shortcuts::display(&key),
+                    if self.format == Format::Point {
+                        "坐标"
+                    } else {
+                        "色值"
+                    }
+                )
+            };
+            d.child(
+                row()
+                    .h(px(29.))
+                    .px(px(9.))
+                    .gap(px(6.))
+                    .border_t_1()
+                    .border_color(rgba(0xffffff22))
+                    .text_color(rgb(0x98efd9))
+                    .child(icon("eyedropper", 0x98efd9, 14.))
+                    .child(label)
+                    .child(spacer())
+                    .child(div().text_color(rgb(0xc1d3df)).child("拖动框选")),
+            )
+        })
         .when_some(self.picker, |d, picker| {
             d.child(
                 row()
@@ -152,8 +202,8 @@ impl Editor {
                     .text_color(rgb(0x98efd9))
                     .child(icon("eyedropper", 0x98efd9, 14.))
                     .child(match picker {
-                        Picker::Clipboard if self.format == Format::Point => "单击复制坐标",
-                        Picker::Clipboard => "单击复制色值",
+                        Picker::Clipboard if self.format == Format::Point => "单击或 C 复制坐标",
+                        Picker::Clipboard => "单击或 C 复制色值",
                         Picker::Ink(_) => "单击应用颜色",
                     })
                     .child(spacer())
@@ -210,7 +260,7 @@ impl Editor {
     }
     fn size_tag(&self, v: View, r: Rect, cx: &Context<Self>) -> Div {
         let ((sx, sy), v, (x, y, w, h)) = self.selection_bounds(v, r);
-        let tag_width = if self.probe.found { 390. } else { 306. };
+        let tag_width = if self.probe.found { 360. } else { 275. };
         let mut left = x.clamp(6., (v.w - tag_width).max(6.));
         let mut top = if y >= 38. { y - 36. } else { y + 9. };
         if self.selected.is_some() && self.drag.is_none() && y >= 38. {
@@ -278,21 +328,6 @@ impl Editor {
                     .cursor_pointer()
                     .on_click(cx.listener(|s, _, win, cx| s.act("size", win, cx))),
             );
-            let prefs = cx.global::<Prefs>();
-            if self.recording.is_none() && !prefs.output_tools.iter().any(|id| id == "pick-color") {
-                let key =
-                    crate::shortcuts::Scope::Editor.title("pick-color", "F2", &prefs.shortcuts);
-                outer = outer.child(
-                    action("sample-pixel", "eyedropper", "", false)
-                        .on_hover(cx.listener(move |s, over: &bool, _, cx| {
-                            s.show_hint("取色器", key.clone(), *over, cx)
-                        }))
-                        .size(px(28.))
-                        .min_w_0()
-                        .occlude()
-                        .on_click(cx.listener(|s, _, w, cx| s.act("pick-color", w, cx))),
-                );
-            }
             if self.probe.found {
                 outer = outer.child(
                     action("inspect", "scan", "", true)
@@ -398,7 +433,20 @@ impl Render for Editor {
                 }
             }))
             .on_modifiers_changed(cx.listener(|s, e: &ModifiersChangedEvent, _, cx| {
-                s.magnify = s.picker.is_some() || e.modifiers.alt;
+                // Switch on release only. A chord or a mouse gesture using
+                // Shift cancels the pending tap (including Ctrl+Shift+C).
+                let mods = e.modifiers;
+                let eligible = s.preview_lens() || matches!(s.picker, Some(Picker::Clipboard));
+                if mods.shift && !s.shift_down {
+                    s.format_shift = eligible && mods.number_of_modifiers() == 1;
+                } else if !mods.shift || mods.number_of_modifiers() > 1 {
+                    if s.format_shift && !mods.modified() && eligible {
+                        s.format = s.format.quick_toggle(cx.global::<Prefs>().color_pair());
+                    }
+                    s.format_shift = false;
+                }
+                s.shift_down = mods.shift;
+                s.magnify = s.picker.is_some() || mods.alt;
                 if matches!(
                     s.drag,
                     Some(Drag::Select(..) | Drag::Size(..) | Drag::Move(..))
@@ -505,8 +553,8 @@ impl Render for Editor {
         {
             root = root.child(self.tools(v, r, cx))
         }
-        if self.magnify && self.entry.is_none() && self.panel.is_none() {
-            root = root.child(self.lens(v));
+        if (self.magnify || self.preview_lens()) && self.entry.is_none() && self.panel.is_none() {
+            root = root.child(self.lens(v, cx.global::<Prefs>()));
         } else if let Some((tip, key)) = self.hover.state.clone()
             && !cx.has_active_drag()
             && self.drag.is_none()

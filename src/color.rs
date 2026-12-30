@@ -15,6 +15,7 @@ pub enum Format {
     Point,
     Custom,
 }
+pub const DEFAULT_PAIR: [Format; 2] = [Format::Hex, Format::Rgb];
 pub const FORMATS: [Format; 10] = [
     Format::Hex,
     Format::Rgb,
@@ -28,6 +29,10 @@ pub const FORMATS: [Format; 10] = [
     Format::Custom,
 ];
 impl Format {
+    /// A Shift tap is a two-way shortcut. Tab and the wheel still walk all formats.
+    pub fn quick_toggle(self, [first, second]: [Self; 2]) -> Self {
+        if self == first { second } else { first }
+    }
     pub fn step(self, d: i32) -> Self {
         let pos = FORMATS.iter().position(|v| *v == self).unwrap_or(0) as i32;
         FORMATS[(pos + d).rem_euclid(FORMATS.len() as i32) as usize]
@@ -119,6 +124,24 @@ mod tests {
         assert_eq!(convert(Custom, [0, 255, 10]), "0x00FF0A @ 3/5");
         assert_eq!(Hex.step(-1), Custom);
     }
+    #[test]
+    fn shift_taps_only_alternate_the_active_pair() {
+        assert_eq!(super::DEFAULT_PAIR, [Hex, Rgb]);
+        for a in super::FORMATS {
+            for b in super::FORMATS {
+                if a == b {
+                    continue;
+                }
+                for format in super::FORMATS {
+                    let first = format.quick_toggle([a, b]);
+                    assert_eq!(first, if format == a { b } else { a });
+                    assert_eq!(first.quick_toggle([a, b]).quick_toggle([a, b]), first);
+                }
+            }
+        }
+        assert_eq!(Rgb.step(1), Hsl);
+    }
+
     #[test]
     fn picker_formats_round_trip_and_cycle() {
         use super::FORMATS;

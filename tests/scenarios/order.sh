@@ -40,7 +40,7 @@ p=json.load(open(sys.argv[1]))
 for k in ['labels','pin_menu_items','visible_tools','tool_order','output_tools']: print(k,p[k])
 assert p['pin_menu_items'][:4]==['pen','save-as','pin','copy']
 assert p['tool_order'][:3]==['ellipse','arrow','move'] and p['visible_tools']==9
-assert p['output_tools']==['redo','video','undo','ocr','pin','save-as','close','copy']
+assert p['output_tools']==['redo','video','undo','pick-color','ocr','pin','save-as','close','copy']
 assert p['labels']=={'pin.copy':'Snap','editor.redo':'Again'}
 PY
 echo 'OK  menu row, drawing preview, action row, visibility and names'

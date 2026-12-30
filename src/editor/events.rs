@@ -207,6 +207,7 @@ impl Editor {
 
     pub(super) fn down(&mut self, e: &MouseDownEvent, win: &mut Window, cx: &mut Context<Self>) {
         self.interactive = true;
+        self.format_shift = false;
         if self.entry.is_some() {
             self.commit_text(win, cx);
             return;
@@ -387,6 +388,7 @@ impl Editor {
         if self.drag.is_some()
             || self.magnify
             || was_magnified
+            || self.preview_lens()
             || previous.is_some_and(|r| r != self.candidate())
             || self.dirty
             || old != self.cursor()
@@ -532,6 +534,7 @@ impl Editor {
             return;
         }
         self.interactive = true;
+        self.format_shift = false;
         let dy = f32::from(e.delta.pixel_delta(px(18.)).y);
         if dy.abs() < 0.1 || self.drag.is_some() || self.panel.is_some() || self.entry.is_some() {
             return;
@@ -585,6 +588,7 @@ impl Editor {
         }
     }
     pub(super) fn back(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        self.format_shift = false;
         if self.spec.pick_color {
             win.remove_window();
             return;
@@ -646,6 +650,29 @@ impl Editor {
             if let Err(e) = self.deliver(name, *rect, Some(image), win, cx) {
                 self.notice = e.to_string();
                 cx.notify();
+            }
+            return;
+        }
+        // The first frame can contain a cropped window. A fast C should
+        // sample that frozen buffer without fetching the full desktop or
+        // changing the most recent screenshot region.
+        if name == "color" && self.selected.is_none() && self.recording.is_none() {
+            let value = if let Some((_, region)) = &self.partial
+                && region.contains(self.pointer)
+            {
+                let (x, y) = self.pointer;
+                let [r, g, b, _] = self.base[((x - region.x) as u32, (y - region.y) as u32)].0;
+                self.format.value([r, g, b], self.pointer, &self.template)
+            } else if self.load_desktop(win, cx) {
+                self.value()
+            } else {
+                return;
+            };
+            if let Err(e) = copy_text(value, cx) {
+                self.notice = format!("复制色值失败  {e}");
+                cx.notify();
+            } else {
+                win.remove_window();
             }
             return;
         }
@@ -1181,6 +1208,9 @@ impl Editor {
             return;
         }
         let k = &e.keystroke;
+        if k.key != "shift" {
+            self.format_shift = false;
+        }
         if cx.has_active_drag() {
             if k.key == "escape" {
                 cx.stop_active_drag(win);

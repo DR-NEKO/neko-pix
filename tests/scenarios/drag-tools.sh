@@ -12,18 +12,18 @@ start 469 577
 snapshot moving
 drop
 snapshot after
-start 1031 1103
+start 1047 1112
 drop
 snapshot output
 python3 - "$config" <<'PY'
 import sys,json
 p=json.load(open(sys.argv[1]))
 assert p['tool_order'][:4]==['rect','ellipse','arrow','move'],p['tool_order']
-assert p['output_tools'][4:7]==['pin','save-as','ocr'],p['output_tools']
+assert p['output_tools'][4:8]==['pick-color','pin','save-as','ocr'],p['output_tools']
 PY
 echo 'OK  toolbar tool and action reordered directly'
 cp "$config" "$results/initial.json"
-start 505 1031
+start 505 1047
 drop
 start 577 469
 press Escape .15

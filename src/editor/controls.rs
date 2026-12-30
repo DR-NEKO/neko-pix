@@ -501,6 +501,7 @@ impl Editor {
         let outputs = crate::shortcuts::outputs(prefs, editing);
         let toolbar::Layout {
             step,
+            action_step,
             width: bw,
             height: bh,
             compact,
@@ -558,7 +559,7 @@ impl Editor {
                 "cutout" => self.cut.is_some(),
                 _ => false,
             };
-            let item = button(id, icon, title, key, on);
+            let item = button(id, icon, title, key, on).w(px(action_step - 2.));
             output = output.child(toolbar::draggable(
                 item,
                 toolbar::Group::Output,
