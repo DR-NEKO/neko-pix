@@ -189,7 +189,13 @@ impl Editor {
         let mut left = x.clamp(6., (v.w - tag_width).max(6.));
         let mut top = if y >= 38. { y - 36. } else { y + 9. };
         if self.selected.is_some() && self.drag.is_none() && y >= 38. {
-            let (_, bw, bh, _) = self.toolbar_size(v.w, cx.global::<Prefs>());
+            let prefs = cx.global::<Prefs>();
+            let outputs = crate::shortcuts::outputs(prefs, self.owner.is_some());
+            let toolbar::Layout {
+                width: bw,
+                height: bh,
+                ..
+            } = toolbar::Layout::new(v.w, prefs, &outputs);
             let toolbar_x = (x + w - bw).clamp(6., (v.w - bw - 6.).max(6.));
             // At the bottom edge the toolbar moves above the selection.
             // Keep the clickable dimensions and QR action out of its way.
@@ -460,6 +466,7 @@ impl Render for Editor {
         if self.magnify && self.entry.is_none() && self.panel.is_none() {
             root = root.child(self.lens(v));
         } else if let Some((tip, key)) = self.hover.state.clone()
+            && !cx.has_active_drag()
             && self.drag.is_none()
             && self.panel.is_none()
             && self.entry.is_none()
@@ -475,9 +482,12 @@ impl Render for Editor {
             } else {
                 20. + key.width() as f32 * 8.
             };
-            let width = 20. + tip.width() as f32 * 7. + key_width;
+            let text = self
+                .hover_tool
+                .map_or(tip, |id| cx.global::<Prefs>().label("editor", id, tip));
+            let width = 20. + text.width() as f32 * 7. + key_width;
             let left = (x - width * 0.5).clamp(sx + 6., (sx + sw - width - 6.).max(sx + 6.));
-            let label = badge().child(tip).when(!key.is_empty(), |d| {
+            let label = badge().child(text.to_owned()).when(!key.is_empty(), |d| {
                 d.child(
                     row()
                         .h(px(19.))

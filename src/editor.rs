@@ -8,6 +8,7 @@ mod events;
 mod selection;
 mod shapes;
 mod styles;
+mod toolbar;
 use styles::Ink;
 mod watermark;
 use crate::{
@@ -119,6 +120,7 @@ pub struct Editor {
     format: Format,
     template: String,
     hover: HoverHint,
+    hover_tool: Option<&'static str>,
     picker: Option<Ink>,
     scale: f32,
     selected: Option<Rect>,
@@ -491,6 +493,7 @@ fn launch(
                 ratio: None,
                 draft_ratio: None,
                 hover: HoverHint::default(),
+                hover_tool: None,
                 picker: None,
                 scale: 1.,
                 format: prefs.color_format,

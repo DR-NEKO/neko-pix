@@ -2,6 +2,7 @@
 //! saved settings are changed only by an explicit Apply.
 mod anchors;
 mod pin_menu;
+mod rename;
 mod shadow;
 mod view;
 use crate::{
@@ -58,7 +59,7 @@ impl File {
             serde_json::from_slice(&fs::read(path)?).context("设置文件格式不正确")?;
         shortcuts::migrate(&mut file.options.shortcuts);
         ensure!(file.version == 1, "不支持的配置版本");
-        file.options.clone().checked()?;
+        file.options = file.options.checked()?;
         Ok(file)
     }
     fn write(&self, path: &Path) -> Result<PathBuf> {
@@ -127,7 +128,8 @@ fn autostart(new: bool) -> Result<()> {
 pub struct Preferences {
     focus: FocusHandle,
     page: Page,
-    pin_menu_scroll: ScrollHandle,
+    order: pin_menu::Order,
+    rename: Option<rename::Rename>,
     draft: Prefs,
     slot: usize,
     profile: usize,
@@ -185,6 +187,14 @@ pub fn actions(cx: &mut App) {
 pub fn quick(cx: &mut App) {
     open_to(Some(Page::Quick), cx)
 }
+pub(crate) fn sync_order(cx: &mut App) {
+    if let Some(handle) = crate::find_window::<Preferences>(cx) {
+        let _ = handle.update(cx, |s, _, cx| {
+            s.order.sync(&mut s.draft, cx.global::<Prefs>());
+            cx.notify();
+        });
+    }
+}
 pub(crate) fn open_pin_menu(cx: &mut App) {
     open_to(Some(Page::PinMenu), cx)
 }
@@ -215,11 +225,19 @@ fn open_to(page: Option<Page>, cx: &mut App) {
         let fields = entries(&draft, &keys, cx);
         cx.new(|cx: &mut Context<Preferences>| {
             float_while_active(win, cx);
+            cx.observe_window_activation(win, |s, w, cx| {
+                if !w.is_window_active() && s.order.dragging() {
+                    s.order.cancel();
+                    cx.notify();
+                }
+            })
+            .detach();
             anchors::observe(&fields, cx);
             Preferences {
                 focus,
                 page: page.unwrap_or(Page::General),
-                pin_menu_scroll: ScrollHandle::new(),
+                order: Default::default(),
+                rename: None,
                 slot: 0,
                 profile: 0,
                 draft,
@@ -245,6 +263,8 @@ fn open_to(page: Option<Page>, cx: &mut App) {
 
 impl Preferences {
     fn reset_inputs(&mut self, cx: &mut Context<Self>) {
+        self.rename = None;
+        self.order.cancel();
         self.recording = None;
         self.prompt = None;
         self.message.clear();
@@ -255,6 +275,7 @@ impl Preferences {
         self.reset_inputs(cx);
         self.focus.focus(w, cx);
         self.page = page;
+        self.order.reset_scroll();
     }
     fn notify(&mut self, result: Result<String>, cx: &mut Context<Self>) {
         self.error = result.is_err();
@@ -337,6 +358,7 @@ impl Preferences {
     fn replace(&mut self, file: File, cx: &mut Context<Self>) {
         let path = self.fields.text(9, cx);
         self.draft = file.options;
+        self.order.replaced();
         self.fields = entries(&self.draft, &file.keys, cx);
         anchors::observe(&self.fields, cx);
         self.fields.set(9, path, cx);
@@ -472,6 +494,20 @@ impl Preferences {
         );
     }
     fn key(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
+        if self.rename.is_some() {
+            self.rename_key(e, w, cx);
+            return;
+        }
+        if self.order.dragging() {
+            if e.keystroke.key == "escape" {
+                self.order.cancel();
+                cx.notify();
+            }
+            return;
+        }
+        if e.is_held && matches!(e.keystroke.key.as_str(), "escape" | "enter") {
+            return;
+        }
         if self.fields.composing(cx) {
             return;
         }

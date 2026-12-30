@@ -161,6 +161,9 @@ impl Editor {
         over: bool,
         cx: &mut Context<Self>,
     ) {
+        if over {
+            self.hover_tool = None;
+        }
         HoverHint::set(self, |s| &mut s.hover, title, key, over, cx);
     }
     fn glyph(

@@ -65,6 +65,9 @@ pub struct Prefs {
     pub accent: u32,
     pub handles: u8,
     pub anchors: anchors::AnchorStyle,
+    // Old versions serialized their defaults alongside user choices.
+    #[serde(default)]
+    pub pin_defaults_version: u8,
     pub pin_menu_compact: bool,
     pub pin_menu_items: Vec<String>,
     pub pin_shadow: bool,
@@ -91,6 +94,8 @@ pub struct Prefs {
     pub launcher: crate::launcher::Config,
     pub profiles: crate::workflow::Profiles,
     pub shortcuts: crate::shortcuts::Map,
+    pub labels: std::collections::BTreeMap<String, String>,
+    pub output_tools: Vec<String>,
     pub tool_order: Vec<String>,
     pub visible_tools: usize,
     pub copy_pin: bool,
@@ -107,12 +112,13 @@ impl Default for Prefs {
             accent: 0x2ed6b9,
             handles: 10,
             anchors: Default::default(),
-            pin_menu_compact: false,
+            pin_defaults_version: 1,
+            pin_menu_compact: true,
             pin_menu_items: crate::pin::menu::default_items(),
-            pin_shadow: false,
+            pin_shadow: true,
             pin_shadow_color: 0x2f99ff,
-            pin_shadow_size: 12,
-            pin_shadow_opacity: 45,
+            pin_shadow_size: 16,
+            pin_shadow_opacity: 60,
             dim: 51,
             pointer: false,
             auto_qr: true,
@@ -133,6 +139,8 @@ impl Default for Prefs {
             launcher: Default::default(),
             profiles: crate::workflow::defaults(),
             shortcuts: Default::default(),
+            labels: Default::default(),
+            output_tools: crate::shortcuts::default_outputs(),
             tool_order: crate::shortcuts::default_order(),
             visible_tools: 10,
             copy_pin: false,
@@ -146,7 +154,56 @@ impl Default for Prefs {
 }
 impl Global for Prefs {}
 impl Prefs {
-    pub fn checked(self) -> Result<Self> {
+    pub fn label<'a>(&'a self, scope: &str, id: &str, fallback: &'a str) -> &'a str {
+        if self.labels.is_empty() {
+            return fallback;
+        }
+        self.labels
+            .get(&format!("{scope}.{id}"))
+            .map_or(fallback, String::as_str)
+    }
+    pub fn checked(mut self) -> Result<Self> {
+        use unicode_segmentation::UnicodeSegmentation;
+        if self.pin_defaults_version == 0 {
+            self.pin_defaults_version = 1;
+            self.pin_menu_compact = true;
+            self.pin_shadow = true;
+            if self.pin_shadow_size == 12 {
+                self.pin_shadow_size = 16;
+            }
+            if self.pin_shadow_opacity == 45 {
+                self.pin_shadow_opacity = 60;
+            }
+        }
+        let output_id = |id: &str| crate::shortcuts::OUTPUTS.iter().any(|v| v.0 == id);
+        ensure!(
+            (1..=10).contains(&self.output_tools.len())
+                && self
+                    .output_tools
+                    .iter()
+                    .enumerate()
+                    .all(|(i, id)| output_id(id) && !self.output_tools[..i].contains(id)),
+            "截图操作栏需包含 1–10 个不同的操作"
+        );
+        for (key, name) in &self.labels {
+            let known = match key.split_once('.') {
+                Some(("pin", id)) => {
+                    id != "destroy" && crate::pin::menu::LIST.iter().any(|v| v.0 == id)
+                }
+                Some(("editor", id)) => {
+                    output_id(id) || crate::editor::TOOLS.iter().any(|v| v.1 == id)
+                }
+                _ => false,
+            };
+            ensure!(
+                known
+                    && !name.trim().is_empty()
+                    && !name.chars().any(char::is_control)
+                    && name.len() <= 128
+                    && name.graphemes(true).count() <= 8,
+                "菜单或工具名称无效"
+            );
+        }
         ensure!(
             (1..=200).contains(&self.history_limit) && self.retention_days <= 365,
             "历史保留数量或时间无效"
@@ -188,7 +245,7 @@ impl Prefs {
         let mut defaults = crate::shortcuts::default_order();
         defaults.sort();
         ensure!(
-            tools == defaults && (5..=10).contains(&self.visible_tools),
+            tools == defaults && (1..=10).contains(&self.visible_tools),
             "工具栏顺序或数量无效"
         );
         if let Some(style) = self.favorite_frame {
@@ -275,9 +332,36 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
 mod tests {
     use super::*;
     #[test]
+    fn custom_outputs_and_labels_are_checked() {
+        let mut p = Prefs {
+            visible_tools: 1,
+            output_tools: vec!["horizontal".into()],
+            ..Default::default()
+        };
+        p.labels.insert("editor.move".into(), "移动".into());
+        p.labels.insert("pin.copy".into(), "拷贝图片".into());
+        assert_eq!(p.label("editor", "move", "V"), "移动");
+        assert_eq!(crate::shortcuts::outputs(&p, true)[0].0, "pin");
+        assert!(p.clone().checked().is_ok());
+        for key in ["pin.destroy", "other.copy", "editor.unknown"] {
+            let mut bad = p.clone();
+            bad.labels.insert(key.into(), "测试".into());
+            assert!(bad.checked().is_err());
+        }
+        for list in [vec![], vec!["copy", "copy"], vec!["fake"]] {
+            p.output_tools = list.into_iter().map(String::from).collect();
+            assert!(p.clone().checked().is_err());
+        }
+    }
+    #[test]
     fn compact_pin_menu_settings_roundtrip_and_validate() {
-        let mut p: Prefs = serde_json::from_str("{}").unwrap();
-        assert!(!p.pin_menu_compact);
+        let mut p = serde_json::from_str::<Prefs>("{}")
+            .unwrap()
+            .checked()
+            .unwrap();
+        assert!(p.pin_menu_compact);
+        let full: Prefs = serde_json::from_str(r#"{"pin_menu_compact":false}"#).unwrap();
+        assert!(!full.pin_menu_compact);
         assert_eq!(p.pin_menu_items, crate::pin::menu::default_items());
         p.pin_menu_compact = true;
         p.pin_menu_items = vec!["save".into(), "copy".into()];
@@ -294,13 +378,53 @@ mod tests {
         }
     }
     #[test]
+    fn upgrade_pin_defaults_once_without_losing_customizations() {
+        let legacy = r#"{"pin_menu_compact":false,"pin_menu_items":["save","copy"],
+            "pin_shadow":false,"pin_shadow_size":12,"pin_shadow_opacity":45,"pin_shadow_color":1234}"#;
+        let mut p = serde_json::from_str::<Prefs>(legacy)
+            .unwrap()
+            .checked()
+            .unwrap();
+        assert!(p.pin_menu_compact && p.pin_shadow);
+        assert_eq!(p.pin_menu_items, ["save", "copy"]);
+        assert_eq!(
+            (p.pin_shadow_size, p.pin_shadow_opacity, p.pin_shadow_color),
+            (16, 60, 1234)
+        );
+        let custom = legacy.replace(":12,", ":22,").replace(":45,", ":75,");
+        let custom = serde_json::from_str::<Prefs>(&custom)
+            .unwrap()
+            .checked()
+            .unwrap();
+        assert_eq!(
+            (custom.pin_shadow_size, custom.pin_shadow_opacity),
+            (22, 75)
+        );
+        p.pin_menu_compact = false;
+        p.pin_shadow = false;
+        p.pin_shadow_size = 12;
+        p.pin_shadow_opacity = 45;
+        let saved = serde_json::to_vec(&p).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Prefs>(&saved)
+                .unwrap()
+                .checked()
+                .unwrap(),
+            p
+        );
+    }
+
+    #[test]
     fn pin_shadow_preserves_legacy_settings_and_checks_bounds() {
-        let mut p: Prefs = serde_json::from_str(r#"{"handles":8,"copy_pin":true}"#).unwrap();
-        assert!(p.copy_pin && !p.pin_shadow);
+        let mut p = serde_json::from_str::<Prefs>(r#"{"handles":8,"copy_pin":true}"#)
+            .unwrap()
+            .checked()
+            .unwrap();
+        assert!(p.copy_pin && p.pin_shadow);
         assert_eq!(p.handles, 8);
         assert_eq!(
             (p.pin_shadow_color, p.pin_shadow_size, p.pin_shadow_opacity),
-            (0x2f99ff, 12, 45)
+            (0x2f99ff, 16, 60)
         );
         p.pin_shadow = true;
         p.pin_shadow_color = 0x4500c0;

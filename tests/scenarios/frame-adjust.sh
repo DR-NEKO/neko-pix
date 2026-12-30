@@ -31,6 +31,7 @@ snapshot idle
 pwin=$(window_id '^贴图 · NekoPix$')
 read -r left top < <(xwininfo -id "$pwin" |awk '/Absolute upper-left X:/{x=$4} /Absolute upper-left Y:/{print x,$4}')
 xwininfo -id "$pwin" -shape | tail -6
+left=$((left+pin_margin)); top=$((top+pin_margin))
 echo "idle at $left $top"
 check(){ convert "$results/idle.png" -format "%[fx:$1]" info: |grep -qx 1; }
 # The desktop is light at this point, not the old dark matte.

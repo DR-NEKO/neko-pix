@@ -14,7 +14,7 @@ focus=$(xdotool getwindowfocus)
 sleep "${AUTO_OCR_WAIT:-2.4}"
 [[ $(xdotool getwindowfocus) = "$focus" ]]
 [[ $(timeout 2 xclip -o -selection clipboard -t UTF8_STRING) = 'clipboard untouched' ]]
-import -window "$pin" "$results/quiet.png"
+import -window "$pin" -crop "498x146+$pin_margin+$pin_margin" +repage "$results/quiet.png"
 echo 'OK  Ctrl+1 to pin, no focus change and no clipboard writes during automatic OCR'
 
 xdotool windowactivate "$pin" sleep .3
@@ -49,29 +49,29 @@ is_text = shape(current) == shape(expected)
 assert is_text == (sys.argv[1] == 'text'), (sys.argv[1], shape(current)[:4], shape(expected)[:4])
 PY
     }
-    xdotool mousemove --window "$pin" 38 34 sleep .3
+    xdotool mousemove --window "$pin" "$((pin_margin+38))" "$((pin_margin+34))" sleep .3
     check_cursor text
-    xdotool mousemove --window "$pin" 265 34 sleep .3
+    xdotool mousemove --window "$pin" "$((pin_margin+265))" "$((pin_margin+34))" sleep .3
     check_cursor text
-    xdotool mousemove --window "$pin" 435 95 sleep .3
+    xdotool mousemove --window "$pin" "$((pin_margin+435))" "$((pin_margin+95))" sleep .3
     check_cursor blank
     echo 'OK  XFixes confirms themed I-beam over glyphs only'
 fi
 # Hover the old control strip and the text. Neither may change a pixel.
 for spot in '446 18' '265 34' '405 95'; do
     read -r sx sy <<<"$spot"
-    xdotool mousemove --window "$pin" "$sx" "$sy" sleep .6
-    import -window "$pin" "$results/hover-$sx.png"
+    xdotool mousemove --window "$pin" "$((sx+pin_margin))" "$((sy+pin_margin))" sleep .6
+    import -window "$pin" -crop "498x146+$pin_margin+$pin_margin" +repage "$results/hover-$sx.png"
     compare -metric AE "$results/source.png" "$results/hover-$sx.png" null: 2>"$results/hover-$sx.diff"
 done
 echo 'OK  no toolbar or status badge when hovering text, blank space or the former control strip'
-xdotool mousemove --window "$pin" 265 34 sleep .25 click 1 sleep .25
+xdotool mousemove --window "$pin" "$((pin_margin+265))" "$((pin_margin+34))" sleep .25 click 1 sleep .25
 copy_png click_on_text
 compare -metric AE "$results/source.png" "$results/click_on_text.png" null: 2>"$results/click.diff"
-xdotool mousemove --window "$pin" 405 95 click 1 sleep .35
+xdotool mousemove --window "$pin" "$((pin_margin+405))" "$((pin_margin+95))" click 1 sleep .35
 echo 'OK  single click on a word keeps Ctrl+C on the image'
-xdotool mousemove --window "$pin" 15 34 mousedown 1 sleep .14 mousemove --window "$pin" 323 35 sleep .16 mouseup 1 sleep .3
-import -window "$pin" "$results/selected.png"
+xdotool mousemove --window "$pin" "$((pin_margin+15))" "$((pin_margin+34))" mousedown 1 sleep .14 mousemove --window "$pin" "$((pin_margin+323))" "$((pin_margin+35))" sleep .16 mouseup 1 sleep .3
+import -window "$pin" -crop "498x146+$pin_margin+$pin_margin" +repage "$results/selected.png"
 press ctrl+c
 wait_text english 'Edge Station 2048'
 echo 'OK  direct drag selection copies text without entering a mode'
@@ -81,7 +81,7 @@ for image in selected source; do
     convert "$results/$image.png" -crop 498x75+0+71 +repage "$results/$image-bottom.png"
 done
 compare -metric AE "$results/source-bottom.png" "$results/selected-bottom.png" null: 2>"$results/bottom.diff"
-xdotool mousemove --window "$pin" 38 34 click 1 sleep .3
+xdotool mousemove --window "$pin" "$((pin_margin+38))" "$((pin_margin+34))" click 1 sleep .3
 copy_png deselected
 compare -metric AE "$results/source.png" "$results/deselected.png" null: 2>"$results/deselect.diff"
 echo 'OK  no OCR toolbar, clicking on text clears selection and copies the image'
@@ -92,9 +92,10 @@ origin(){
 }
 drag_pin(){
     read -r px py < <(origin)
+    px=$((px+pin_margin)); py=$((py+pin_margin))
     drag "$((px+$1))" "$((py+$2))" "$((px+$1+57))" "$((py+$2+31))"
     read -r ax ay < <(origin)
-    (( ax - px >= 45 && ay - py >= 20 ))
+    (( ax + pin_margin - px >= 45 && ay + pin_margin - py >= 20 ))
 }
 drag_pin 407 95
 drag_pin 3 66
@@ -108,7 +109,7 @@ compare -metric AE "$results/source.png" "$results/after_drag.png" null: 2>"$res
 echo 'OK  blank, border and Shift drags move the pin, Ctrl+C returns to image copy'
 
 press r .55
-xdotool mousemove --window "$pin" 69 24 click --repeat 2 --delay 90 1 sleep .3
+xdotool mousemove --window "$pin" "$((pin_margin+69))" "$((pin_margin+24))" click --repeat 2 --delay 90 1 sleep .3
 press ctrl+c
 wait_text chinese '设备'
 tr -d ' ' <"$results/chinese.txt" | grep -q '设备性能概览'

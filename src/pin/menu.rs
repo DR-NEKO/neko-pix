@@ -89,6 +89,7 @@ pub fn hint(key: &str, cx: &App) -> String {
         .find(|item| item.0 == key)
         .map(|item| (item.2, item.3))
         .unwrap_or(("更多操作", "右键"));
+    let label = cx.global::<Prefs>().label("pin", key, label);
     let hint = crate::shortcuts::Scope::Pin.title(key, default, &cx.global::<Prefs>().shortcuts);
     if hint.is_empty() {
         label.to_string()
@@ -96,6 +97,29 @@ pub fn hint(key: &str, cx: &App) -> String {
         format!("{label}  {hint}")
     }
 }
+
+// Do not use on_click for compact entries. A drag can return to its
+// original row before release, and must never execute the action there.
+struct RowPress {
+    from: usize,
+    start: Point<Pixels>,
+    at: Point<Pixels>,
+    dragging: bool,
+    timer: Option<Task<()>>,
+}
+impl RowPress {
+    fn moved(&self, at: Point<Pixels>) -> bool {
+        self.dragging
+            || (at.x - self.start.x).abs() >= px(5.)
+            || (at.y - self.start.y).abs() >= px(5.)
+    }
+}
+
+fn move_row<T>(items: &mut Vec<T>, from: usize, to: usize) {
+    let item = items.remove(from);
+    items.insert(to, item);
+}
+
 struct Menu {
     owner: WindowHandle<Pin>,
     focus: FocusHandle,
@@ -108,6 +132,7 @@ struct Menu {
     confirm: bool,
     cursor: Option<usize>,
     scroll: ScrollHandle,
+    press: Option<RowPress>,
 }
 pub(super) fn close(cx: &mut App) -> bool {
     if let Some(old) = crate::find_window::<Menu>(cx) {
@@ -181,9 +206,12 @@ pub(super) fn open(s: &Pin, win: &Window, cx: &mut App) {
                 cx.global::<Core>().desktop.focus(id)
             });
             cx.new(|cx: &mut Context<Menu>| {
-                cx.observe_window_activation(win, move |_, w, cx| {
+                cx.observe_window_activation(win, move |s, w, cx| {
                     if w.is_window_active() {
                         return;
+                    }
+                    if s.press.take().is_some() {
+                        cx.notify();
                     }
                     // X11 also reports FocusOut during temporary grabs and
                     // WM activation. Only dismiss if focus actually left the
@@ -218,6 +246,7 @@ pub(super) fn open(s: &Pin, win: &Window, cx: &mut App) {
                     confirm: false,
                     cursor: None,
                     scroll: ScrollHandle::new(),
+                    press: None,
                 }
             })
         },
@@ -230,6 +259,79 @@ pub(super) fn open(s: &Pin, win: &Window, cx: &mut App) {
     .detach()
 }
 impl Menu {
+    fn motion(&mut self, e: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let Some(press) = &mut self.press else { return };
+        if !press.moved(e.position) {
+            return;
+        }
+        press.at = e.position;
+        if !press.dragging {
+            press.dragging = true;
+            if self.scroll.max_offset().y > px(0.) {
+                // The timer is owned by this gesture. Holding the pointer
+                // near either edge scrolls even without new motion events.
+                press.timer = Some(cx.spawn(async move |weak, cx| {
+                    loop {
+                        cx.background_executor()
+                            .timer(std::time::Duration::from_millis(36))
+                            .await;
+                        if weak
+                            .update(cx, |s, cx| {
+                                if let Some(press) = &s.press
+                                    && scroll_edge(&s.scroll, press.at)
+                                {
+                                    cx.notify();
+                                }
+                            })
+                            .is_err()
+                        {
+                            break;
+                        }
+                    }
+                }));
+            }
+        }
+        cx.notify();
+    }
+
+    fn release(&mut self, e: &MouseUpEvent, win: &mut Window, cx: &mut Context<Self>) {
+        let Some(press) = self.press.take() else {
+            return;
+        };
+        cx.notify();
+        let Some(to) = row_at(&self.scroll, e.position, self.short.len()) else {
+            return;
+        };
+        let from = press.from;
+        if !press.moved(e.position) {
+            let id = self.item(self.short[from]).0;
+            if from == to && self.enabled(id, cx.global::<Prefs>()) {
+                self.send(id, win, cx);
+            }
+            return;
+        }
+        if from == to {
+            return;
+        }
+        let current = &cx.global::<Prefs>().pin_menu_items;
+        if !current
+            .iter()
+            .map(String::as_str)
+            .eq(self.short.iter().map(|item| item.0))
+        {
+            self.dismiss(win, cx);
+            return;
+        }
+        match crate::prefs::update(cx, |p| move_row(&mut p.pin_menu_items, from, to)) {
+            Ok(()) => {
+                move_row(&mut self.short, from, to);
+                self.scroll.scroll_to_item(to);
+                crate::settings::sync_order(cx);
+            }
+            Err(e) => crate::report(format!("保存贴图菜单顺序失败  {e}"), cx),
+        }
+    }
+
     fn compact(&self) -> bool {
         !self.short.is_empty() && !self.expanded
     }
@@ -278,6 +380,13 @@ impl Menu {
 
     fn key(&mut self, e: &KeyDownEvent, win: &mut Window, cx: &mut Context<Self>) {
         let k = &e.keystroke;
+        if self.press.is_some() {
+            if k.key == "escape" {
+                self.press = None;
+                cx.notify();
+            }
+            return;
+        }
         if k.key == "escape" {
             if self.confirm {
                 self.confirm = false;
@@ -458,6 +567,32 @@ impl Render for Menu {
                     ),
             );
         }
+        let preview = self
+            .press
+            .as_ref()
+            .filter(|p| p.dragging)
+            .and_then(|p| row_at(&self.scroll, p.at, self.short.len()).map(|to| (p.from, to)));
+        let mut reordered;
+        let items = if let Some((from, to)) = preview {
+            reordered = self.short.clone();
+            move_row(&mut reordered, from, to);
+            &reordered[..]
+        } else {
+            self.items()
+        };
+        if compact {
+            root = root
+                .on_mouse_up(MouseButton::Left, cx.listener(Self::release))
+                .on_mouse_up_out(
+                    MouseButton::Left,
+                    cx.listener(|s, _, _, cx| {
+                        if s.press.take().is_some() {
+                            cx.notify();
+                        }
+                    }),
+                )
+                .child(crate::ui::grabbed_motion(cx.listener(Self::motion)));
+        }
         let mut body = div()
             .id("options")
             .flex_1()
@@ -473,7 +608,7 @@ impl Render for Menu {
             }))
             .gap(px(2.));
         let columns = if compact { 1 } else { 2 };
-        for (i, pair) in self.items().chunks(columns).enumerate() {
+        for (i, pair) in items.chunks(columns).enumerate() {
             if !compact && [3, 8, 12].contains(&i) {
                 body = body.child(
                     div()
@@ -487,8 +622,15 @@ impl Render for Menu {
             let mut line = row().gap(px(5.)).flex_none();
             for (col, item) in pair.iter().enumerate() {
                 let (id, glyph, label, hint) = self.item(*item);
-                let enabled = self.enabled(id, cx.global::<Prefs>());
+                let prefs = cx.global::<Prefs>();
+                let label = if id == "destroy" || item.2 != label {
+                    label.to_owned()
+                } else {
+                    prefs.label("pin", id, label).to_owned()
+                };
+                let enabled = self.enabled(id, prefs);
                 let focused = self.cursor == Some(i * columns + col);
+                let lifted = preview.is_some_and(|(_, to)| to == i);
                 let on = self.selected.contains(&id) && enabled;
                 let color = if id == "destroy" {
                     0xb84040
@@ -501,22 +643,33 @@ impl Render for Menu {
                     row()
                         .id(id)
                         .flex_1()
+                        .min_w_0()
                         .h(px(30.))
                         .rounded(px(6.))
                         .px(px(8.))
                         .gap(px(6.))
                         .text_color(crate::ui::tone(color))
                         .when(on, |d| d.bg(crate::ui::tone(GREEN)))
-                        .when(focused, |d| {
+                        .when(focused || lifted, |d| {
                             d.bg(crate::ui::tone(HOVER))
                                 .border_1()
                                 .border_color(crate::ui::tone(TEAL))
                         })
                         .child(icon(glyph, color, 16.))
-                        .child(label)
-                        .child(spacer())
                         .child(
-                            muted(if self.live && id == "normal" {
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .when(!compact && label.chars().count() > 6, |d| {
+                                    d.text_size(px(11.))
+                                })
+                                .child(label),
+                        )
+                        .child(
+                            muted(if lifted {
+                                "松开排序".to_owned()
+                            } else if self.live && id == "normal" {
                                 String::new()
                             } else {
                                 crate::shortcuts::Scope::Pin.title(
@@ -526,13 +679,32 @@ impl Render for Menu {
                                 )
                             })
                             .text_size(px(11.))
+                            .flex_none()
+                            .max_w(px(if compact { 76. } else { 62. }))
                             .truncate(),
                         )
                         .when(!enabled, |d| d.opacity(0.4))
-                        .when(enabled, |d| {
-                            d.cursor_pointer()
-                                .hover(|s| s.bg(crate::ui::tone(HOVER)))
-                                .on_click(cx.listener(move |s, _, w, cx| s.send(id, w, cx)))
+                        .when(enabled && preview.is_none(), |d| {
+                            d.cursor_pointer().hover(|s| s.bg(crate::ui::tone(HOVER)))
+                        })
+                        .when(preview.is_some(), |d| d.cursor(CursorStyle::ClosedHand))
+                        .when(compact, |d| {
+                            d.on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |s, e: &MouseDownEvent, _, _| {
+                                    s.cursor = None;
+                                    s.press = Some(RowPress {
+                                        from: i,
+                                        start: e.position,
+                                        at: e.position,
+                                        dragging: false,
+                                        timer: None,
+                                    });
+                                }),
+                            )
+                        })
+                        .when(!compact && enabled, |d| {
+                            d.on_click(cx.listener(move |s, _, w, cx| s.send(id, w, cx)))
                         }),
                 );
             }
@@ -576,7 +748,33 @@ impl Render for Menu {
 
 #[cfg(test)]
 mod tests {
-    use super::{LIST, Rect, bounds, default_items, valid_items};
+    use super::{LIST, Rect, RowPress, bounds, default_items, move_row, valid_items};
+    use gpui::{point, px};
+
+    #[test]
+    fn a_drag_returning_to_its_start_is_not_a_click() {
+        let start = point(px(25.), px(16.));
+        let mut press = RowPress {
+            from: 0,
+            start,
+            at: start,
+            dragging: false,
+            timer: None,
+        };
+        assert!(!press.moved(point(px(29.), px(15.))));
+        assert!(press.moved(point(px(25.), px(21.))));
+        press.dragging = true;
+        assert!(press.moved(start));
+    }
+
+    #[test]
+    fn dragging_a_row_shifts_the_items_between() {
+        let mut items = default_items();
+        move_row(&mut items, 0, 3);
+        assert_eq!(&items[..4], ["pen", "save-as", "pin", "copy"]);
+        move_row(&mut items, 3, 0);
+        assert_eq!(items, default_items());
+    }
 
     #[test]
     fn short_menu_keeps_order_and_accepts_any_action() {

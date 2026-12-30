@@ -15,7 +15,7 @@ pclick 72 288
 xdotool mousemove --window "$pref" 530 375 click --repeat 18 --delay 70 5 sleep .5
 import -window "$pref" "$results/shadow-settings.png"
 
-pclick 678 300
+[[ $(xwininfo -id "$pin" |awk '/Width:/{print $2}') == 310 ]]
 pclick 689 338
 pclick 689 378
 xdotool mousemove --window "$pref" 400 260 sleep .3
@@ -25,8 +25,10 @@ grep -q '"pin_shadow": true' "$XDG_CONFIG_HOME/neko-pix/options.json"
 geometry(){
     xwininfo -id "$pin"|awk '/Absolute upper-left X:/{x=$4} /Absolute upper-left Y:/{y=$4} /Width:/{w=$2} /Height:/{print x,y,w,$2}'
 }
-[[ $(geometry) == "73 175 304 191" ]]
-xdotool windowmove "$pin" 449 252 mousemove 20 50 sleep .5
+grep -q '"pin_shadow_size": 17' "$XDG_CONFIG_HOME/neko-pix/options.json"
+grep -q '"pin_shadow_opacity": 65' "$XDG_CONFIG_HOME/neko-pix/options.json"
+[[ $(geometry) == "69 171 312 199" ]]
+xdotool windowmove "$pin" 445 248 mousemove 20 50 sleep .5
 snapshot shadow
 convert "$results/shadow.png" -crop 278x165+462+265 +repage "$results/content.png"
 compare -metric AE "$results/content.png" "$results/source.png" null: 2>"$results/content.diff"
@@ -43,7 +45,7 @@ press ctrl+shift+s .6
 wait_for_file png
 compare -metric AE "$results/source.png" "$folder"/*.png null: 2>"$results/save.diff"
 xdotool click 5 sleep .5
-[[ $(geometry|awk '{print $3}') -lt 304 ]]
+[[ $(geometry|awk '{print $3}') -lt 312 ]]
 xdotool click 2 sleep 1.3
-[[ $(geometry|awk '{print $3,$4}') == "304 191" ]]
+[[ $(geometry|awk '{print $3,$4}') == "312 199" ]]
 echo 'OK  live shadow settings, four outer edges, input pass-through, exact pixels, copy, save and zoom'

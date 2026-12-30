@@ -34,13 +34,13 @@ origin(){
     xwininfo -id "$pin" |awk '/Absolute upper-left X:/{x=$4} /Absolute upper-left Y:/{print x,$4}'
 }
 read -r x y < <(origin)
-xdotool mousemove --window "$pin" 35 50 mousedown 1 sleep .1 mousemove_relative -- 44 30 sleep .15 mouseup 1 sleep .35
+xdotool mousemove --window "$pin" "$((pin_margin+35))" "$((pin_margin+50))" mousedown 1 sleep .1 mousemove_relative -- 44 30 sleep .15 mouseup 1 sleep .35
 read -r nx ny < <(origin)
 (( nx==x+44 && ny==y+30 ))
 copy_png after-low
 compare -metric AE "$results/blank.png" "$results/after-low.png" null: 2>"$results/low.diff"
 echo 'OK  drag over 4.1-confidence noise moves the image and Ctrl+C copies PNG'
-xdotool mousemove --window "$pin" 122 50 mousedown 1 sleep .1 mousemove --window "$pin" 211 50 sleep .14 mouseup 1 sleep .3
+xdotool mousemove --window "$pin" "$((pin_margin+122))" "$((pin_margin+50))" mousedown 1 sleep .1 mousemove --window "$pin" "$((pin_margin+211))" "$((pin_margin+50))" sleep .14 mouseup 1 sleep .3
 press ctrl+c
 wait_text exact 'correct'
 press ctrl+a

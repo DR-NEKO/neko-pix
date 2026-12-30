@@ -261,74 +261,6 @@ impl Preferences {
         }
         vec![global, context]
     }
-    fn tools(&self, cx: &Context<Self>) -> Vec<Div> {
-        let mut setup = section("截图工具栏").child(toggle!(cx, self, minimal, "紧凑间距"));
-        let mut count = line("常驻工具数量");
-        for n in [5, 6, 8, 10] {
-            count = count.child(
-                dynamic(
-                    ("count", n),
-                    "",
-                    n.to_string(),
-                    self.draft.visible_tools == n,
-                )
-                .on_click(cx.listener(move |s, _, _, cx| {
-                    s.draft.visible_tools = n;
-                    cx.notify()
-                })),
-            )
-        }
-        let mut preview = row()
-            .justify_center()
-            .gap(px(10.))
-            .h(px(41.))
-            .bg(tone(0xf4f7f9))
-            .rounded(px(9.));
-        let tools = shortcuts::ordered(&self.draft);
-        for &(_, id, _, _) in tools.iter().take(self.draft.visible_tools) {
-            preview = preview.child(icon(id, INK, 17.))
-        }
-        setup = setup
-            .child(count)
-            .child(preview.child(icon("more", INK, 17.)));
-        let mut sort = section("排列顺序").child(line("用箭头调整顺序").child(
-            chip("reset-order", "reset", "恢复排列", false).on_click(cx.listener(|s, _, _, cx| {
-                s.draft.tool_order = shortcuts::default_order();
-                s.draft.visible_tools = 10;
-                cx.notify()
-            })),
-        ));
-        for (i, (_, id, name, _)) in tools.into_iter().enumerate() {
-            if i == self.draft.visible_tools {
-                sort = sort.child(muted("以下工具收起到「更多」"))
-            }
-            let mut entry = row()
-                .gap(px(9.))
-                .child(muted(format!("{:02}", i + 1)))
-                .child(icon(id, INK, 17.))
-                .child(name)
-                .child(spacer());
-            for (tag, arrow, other) in [
-                ("up", "arrow-up", i.saturating_sub(1)),
-                (
-                    "down",
-                    "arrow-down",
-                    (i + 1).min(self.draft.tool_order.len() - 1),
-                ),
-            ] {
-                entry = entry.child(
-                    dynamic((tag, i), arrow, "", false)
-                        .when(i == other, |d| d.opacity(0.3))
-                        .on_click(cx.listener(move |s, _, _, cx| {
-                            s.draft.tool_order.swap(i, other);
-                            cx.notify()
-                        })),
-                )
-            }
-            sort = sort.child(entry);
-        }
-        vec![setup, sort]
-    }
     fn output(&self, cx: &Context<Self>) -> Vec<Div> {
         let mut formats = row().gap(px(3.));
         for fmt in crate::export::Format::ALL {
@@ -712,7 +644,7 @@ impl Render for Preferences {
             Page::Actions => self.actions(cx),
             Page::PinMenu => self.pin_menu(cx),
             Page::Keys => self.keys(cx),
-            Page::Tools => self.tools(cx),
+            Page::Tools => self.toolbar(cx),
             Page::Output => self.output(cx),
             Page::Routes => self.route_settings(cx),
             Page::Privacy => self.privacy(cx),
@@ -741,6 +673,9 @@ impl Render for Preferences {
         surface(cx)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
+            .on_mouse_move(cx.listener(Self::order_motion))
+            .on_mouse_up(MouseButton::Left, cx.listener(Self::order_drop))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::order_drop))
             .relative()
             .child(header)
             .child(
@@ -774,7 +709,12 @@ impl Render for Preferences {
                     .border_color(tone(HAIR))
                     .child(
                         muted(if self.message.is_empty() {
-                            "修改后点击应用，Ctrl+S 也可保存。".to_owned()
+                            if self.page == Page::Tools {
+                                "拖动图标或列表排序，点铅笔改名。Ctrl+S 保存。"
+                            } else {
+                                "修改后点击应用，Ctrl+S 也可保存。"
+                            }
+                            .to_owned()
                         } else {
                             self.message.clone()
                         })
@@ -792,6 +732,7 @@ impl Render for Preferences {
                             .on_click(cx.listener(|s, _, w, cx| s.commit(w, cx))),
                     ),
             )
+            .when(self.rename.is_some(), |d| d.child(self.rename_view(cx)))
             .when(self.prompt.is_some() || self.recording.is_some(), |d| {
                 d.child(self.alert(cx))
             })

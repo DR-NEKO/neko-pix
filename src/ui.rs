@@ -464,6 +464,41 @@ pub fn checker(pixels: &mut RgbaImage) {
     }
 }
 
+/// The closest row of a vertical list, including the gaps between rows.
+/// GPUI reports child bounds before applying the current scroll offset.
+pub fn row_at(scroll: &ScrollHandle, at: Point<Pixels>, count: usize) -> Option<usize> {
+    if !scroll.bounds().contains(&at) {
+        return None;
+    }
+    let y = at.y - scroll.offset().y;
+    (0..count)
+        .filter_map(|i| Some((i, (scroll.bounds_for_item(i)?.center().y - y).abs())))
+        .min_by_key(|&(_, distance)| distance)
+        .map(|(i, _)| i)
+}
+
+/// Advance a dragged list one tick while hovering near a vertical edge.
+pub fn scroll_edge(scroll: &ScrollHandle, at: Point<Pixels>) -> bool {
+    let bounds = scroll.bounds();
+    if !bounds.contains(&at) {
+        return false;
+    }
+    let mut offset = scroll.offset();
+    let next = if at.y < bounds.top() + px(18.) {
+        (offset.y + px(8.)).min(px(0.))
+    } else if at.y > bounds.bottom() - px(18.) {
+        (offset.y - px(8.)).max(-scroll.max_offset().y)
+    } else {
+        return false;
+    };
+    if next == offset.y {
+        return false;
+    }
+    offset.y = next;
+    scroll.set_offset(offset);
+    true
+}
+
 /// An X11 button grab can deliver valid motion after a quick move has
 /// already left a small window. Div::on_mouse_move filters these events.
 pub fn grabbed_motion(

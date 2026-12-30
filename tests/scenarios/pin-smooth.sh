@@ -15,6 +15,8 @@ sleep .8
 save_pin(){
     local x y w h
     read -r x y w h < <(xwininfo -id "$pin" |awk '/Absolute upper-left X:/{x=$4} /Absolute upper-left Y:/{y=$4} /Width:/{w=$2} /Height:/{print x,y,w,$2}')
+    w=$((w-2*pin_margin)); h=$((h-2*pin_margin))
+    x=$((x+pin_margin)); y=$((y+pin_margin))
     echo "$1 ${w}x$h $x $y"
     snapshot "$1-screen"
     convert "$results/$1-screen.png" -crop "${w}x${h}+$x+$y" +repage "$results/$1.png"
@@ -29,7 +31,7 @@ save_pin wheel
 press m .65
 save_pin small
 read -r w h < <(identify -format '%w %h\n' "$results/small.png")
-xdotool mousemove --window "$pin" "$((w/2))" "$((h/2+10))" sleep .35
+xdotool mousemove --window "$pin" "$((pin_margin+w/2))" "$((pin_margin+h/2+10))" sleep .35
 save_pin hover
 compare -metric AE "$results/small.png" "$results/hover.png" null: 2>"$results/hover.diff"
 xdotool click 5 sleep .35
@@ -39,7 +41,7 @@ save_pin settled
 xdotool mousemove 22 42 sleep .35
 save_pin away
 compare -metric AE "$results/settled.png" "$results/away.png" null: 2>"$results/settled.diff"
-xdotool mousemove --window "$pin" "$((w/2))" "$((h/2+10))" sleep .15
+xdotool mousemove --window "$pin" "$((pin_margin+w/2))" "$((pin_margin+h/2+10))" sleep .15
 xdotool click 4 sleep 1.2 mousemove 22 42 sleep .4
 save_pin returned
 press y 1

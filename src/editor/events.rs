@@ -1124,6 +1124,14 @@ impl Editor {
             return;
         }
         let k = &e.keystroke;
+        if cx.has_active_drag() {
+            if k.key == "escape" {
+                cx.stop_active_drag(win);
+                self.hover.clear();
+                cx.notify();
+            }
+            return;
+        }
         if self.beauty.is_some() {
             self.beauty_key(k, win, cx);
             return;

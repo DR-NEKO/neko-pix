@@ -199,7 +199,13 @@ impl Editor {
                 } else {
                     String::new()
                 };
-                s.show_hint(unavailable.unwrap_or(tip), key, *hover, cx)
+                s.show_hint(unavailable.unwrap_or(tip), key, *hover, cx);
+                if *hover
+                    && !disabled
+                    && !(id == "copy" && (s.spec.plan.is_some() || s.returning || s.spec.joining))
+                {
+                    s.hover_tool = Some(id);
+                }
             }))
             .when(id == "scroll", |d| {
                 d.on_mouse_down(
@@ -230,11 +236,20 @@ impl Editor {
         let mut menu = card().occlude().w(px(354.)).p(px(10.)).gap(px(4.));
         let prefs = cx.global::<Prefs>();
         let tools = crate::shortcuts::ordered(prefs);
+        let menu_button = |id: &'static str, glyph, title: &'static str, selected| {
+            let alias = prefs.label("editor", id, title);
+            if alias == title {
+                action(id, glyph, title, selected)
+            } else {
+                action(id, glyph, "", selected)
+                    .child(div().min_w_0().truncate().child(alias.to_owned()))
+            }
+        };
         for chunk in tools[prefs.visible_tools..].chunks(3) {
             let mut tools = row().gap(px(3.));
             for &(tool, id, title, key) in chunk {
                 tools = tools.child(
-                    action(id, id, title, self.active_tool() == tool)
+                    menu_button(id, id, title, self.active_tool() == tool)
                         .w(px(108.))
                         .px(px(6.))
                         .justify_start()
@@ -260,7 +275,7 @@ impl Editor {
             ("private", "privacy", "私密", "Q", self.spec.private),
         ] {
             second = second.child(
-                action(id, icon, label, on)
+                menu_button(id, icon, label, on)
                     .w(px(108.))
                     .px(px(6.))
                     .justify_start()
@@ -279,7 +294,7 @@ impl Editor {
             ("origin", "cursor", "选区坐标"),
         ] {
             clip_row = clip_row.child(
-                action(id, glyph, title, id == "cutout" && self.cut.is_some())
+                menu_button(id, glyph, title, id == "cutout" && self.cut.is_some())
                     .w(px(108.))
                     .px(px(6.))
                     .justify_start()
@@ -292,7 +307,7 @@ impl Editor {
                 row()
                     .gap(px(3.))
                     .child(
-                        action("watermark", "droplet", "水印", false)
+                        menu_button("watermark", "droplet", "水印", false)
                             .w(px(108.))
                             .px(px(6.))
                             .justify_start()
@@ -308,13 +323,13 @@ impl Editor {
                             .on_click(cx.listener(|s, _, w, cx| s.act("watermark", w, cx))),
                     )
                     .child(
-                        action("redact", "privacy", "自动脱敏", false)
+                        menu_button("redact", "privacy", "自动脱敏", false)
                             .w(px(108.))
                             .px(px(6.))
                             .on_click(cx.listener(|s, _, w, cx| s.act("redact", w, cx))),
                     )
                     .child(
-                        action("save", "save", "快速保存", false)
+                        menu_button("save", "save", "快速保存", false)
                             .w(px(108.))
                             .px(px(6.))
                             .justify_start()
@@ -325,7 +340,7 @@ impl Editor {
                 row()
                     .gap(px(3.))
                     .child(
-                        action("scan", "scan", "扫码", self.probe.found)
+                        menu_button("scan", "scan", "扫码", self.probe.found)
                             .w(px(108.))
                             .justify_start()
                             .child(spacer())
@@ -340,13 +355,13 @@ impl Editor {
                             .on_click(cx.listener(|s, _, w, cx| s.act("scan", w, cx))),
                     )
                     .child(
-                        action("collage", "combine", "加入拼图", false)
+                        menu_button("collage", "combine", "加入拼图", false)
                             .w(px(108.))
                             .px(px(4.))
                             .on_click(cx.listener(|s, _, w, cx| s.act("collage", w, cx))),
                     )
                     .child(
-                        action("quick-text", "ocr", "快速提字", false)
+                        menu_button("quick-text", "ocr", "快速提字", false)
                             .w(px(108.))
                             .px(px(4.))
                             .on_click(cx.listener(|s, _, w, cx| s.act("quick-text", w, cx))),
@@ -357,7 +372,7 @@ impl Editor {
                     .gap(px(3.))
                     .when(self.owner.is_none(), |d| {
                         d.child(
-                            action("live", "live", "窗口贴图", false)
+                            menu_button("live", "live", "窗口贴图", false)
                                 .flex_1()
                                 .px(px(7.))
                                 .justify_start()
@@ -374,7 +389,7 @@ impl Editor {
                         )
                     })
                     .child(
-                        action("print", "print", "打印预览", false)
+                        menu_button("print", "print", "打印预览", false)
                             .flex_1()
                             .px(px(7.))
                             .justify_start()
@@ -393,7 +408,7 @@ impl Editor {
             .when(self.owner.is_none(), |d| {
                 d.when(self.spec.plan.is_none() && !self.spec.joining, |d| {
                     d.child(
-                        action("return-paste", "clipboard", "复制后粘回", self.returning)
+                        menu_button("return-paste", "clipboard", "复制后粘回", self.returning)
                             .w_full()
                             .px(px(8.))
                             .justify_start()
@@ -449,32 +464,6 @@ impl Editor {
         (origin, v, (x, y, w, h))
     }
 
-    pub(super) fn toolbar_size(&self, width: f32, prefs: &Prefs) -> (f32, f32, f32, bool) {
-        let count = prefs.visible_tools;
-        let editing = self.owner.is_some();
-        let step: f32 = if prefs.minimal { 32. } else { 36. };
-        // A divider takes 9 px plus the additional gap. The outer panel
-        // includes 6 px padding and a 1 px border on every side.
-        let primary_len = (count + 1) as f32;
-        let output_len = if editing { 7. } else { 9. };
-        let wide = (primary_len + output_len) * step - 2. + 3. * 11. + 14.;
-        let compact = wide + 12. > width;
-        let step = if compact {
-            step.min(((width - 24.) / primary_len).floor())
-                .min(((width - 46.) / output_len).floor())
-                .max(22.)
-        } else {
-            step
-        };
-        let bw = if compact {
-            (primary_len * step).max(output_len * step + 22.) + 12.
-        } else {
-            wide
-        };
-        let bh = if compact { 84. } else { 48. };
-        (step, bw, bh, compact)
-    }
-
     pub(super) fn tools(&self, v: View, r: Rect, cx: &mut Context<Self>) -> Div {
         if self.panel == Some(Panel::Stamp) {
             return self.watermark_view(cx);
@@ -509,15 +498,30 @@ impl Editor {
         let prefs = cx.global::<Prefs>();
         let order = crate::shortcuts::ordered(prefs);
         let count = prefs.visible_tools;
-        let (step, bw, bh, compact) = self.toolbar_size(v.w, prefs);
+        let outputs = crate::shortcuts::outputs(prefs, editing);
+        let toolbar::Layout {
+            step,
+            width: bw,
+            height: bh,
+            compact,
+            separators,
+        } = toolbar::Layout::new(v.w, prefs, &outputs);
         let button = |id, icon, title, key, on| {
             self.tool_button(id, icon, (title, key), on, cx)
                 .min_w_0()
                 .w(px(step - 2.))
         };
-        let mut primary = row().gap(px(2.)).flex_none();
-        for &(tool, id, title, key) in &order[..count] {
-            primary = primary.child(button(id, id, title, key, self.tool == tool));
+        let mut primary = row().id("capture-tools").gap(px(2.)).flex_none();
+        for (i, &(tool, id, title, key)) in order[..count].iter().enumerate() {
+            let item = button(id, id, title, key, self.tool == tool);
+            primary = primary.child(toolbar::draggable(
+                item,
+                toolbar::Group::Tools,
+                i,
+                id,
+                id,
+                cx,
+            ));
         }
         let more = order[count..]
             .iter()
@@ -530,24 +534,12 @@ impl Editor {
             "",
             more.is_some() || self.panel == Some(Panel::More),
         ));
-        let mut output = row().gap(px(2.)).flex_none();
-        for (id, title, key) in [
-            ("undo", "撤销", "Ctrl+Z"),
-            ("redo", "重做", "Ctrl+Y"),
-            ("scroll", "长截图 · 右键横向", "L"),
-            ("video", "录屏选项 · 右键快录", "Shift+G"),
-            ("ocr", "文字识别", "Shift+C"),
-            ("pin", "贴到屏幕", "2"),
-            ("save-as", "另存为 · 右键快存", "Ctrl+S"),
-            ("close", "取消", "Esc"),
-            ("copy", "复制图片", "Ctrl+C"),
-        ] {
-            if editing && matches!(id, "scroll" | "video") {
-                continue;
-            }
-            if id == "scroll" || id == "close" || (editing && id == "ocr") {
+        let mut output = row().id("capture-actions").gap(px(2.)).flex_none();
+        for (i, &(id, glyph, title, key)) in outputs.iter().enumerate() {
+            if i > 0 && separators.contains(&i) {
                 output = output.child(sep())
             }
+            let source_id = id;
             let (id, icon, title, key) = if editing && id == "pin" {
                 ("ok", "check", "应用到贴图", "Enter")
             } else if self.returning && id == "copy" {
@@ -557,9 +549,24 @@ impl Editor {
             } else if self.spec.joining && id == "copy" {
                 ("copy", "combine", "加入拼图", "Ctrl+C")
             } else {
-                (id, id, title, key)
+                (id, glyph, title, key)
             };
-            output = output.child(button(id, icon, title, key, false));
+            let on = match id {
+                "private" => self.spec.private,
+                "size" => self.ratio.is_some(),
+                "scan" => self.probe.found,
+                "cutout" => self.cut.is_some(),
+                _ => false,
+            };
+            let item = button(id, icon, title, key, on);
+            output = output.child(toolbar::draggable(
+                item,
+                toolbar::Group::Output,
+                i,
+                source_id,
+                icon,
+                cx,
+            ));
         }
         let tools = panel()
             .occlude()

@@ -13,7 +13,9 @@ xdotool mousemove 254 "$((85+yoff))" mousedown 1 sleep .4 mousemove 1210 "$((468
 wait_pixels root selection "p{472,$((204+yoff))}.r>.9&&p{472,$((204+yoff))}.g<.5"
 xdotool key 2
 pin=$(wait_arm '^贴图 · NekoPix$')
-wait_pixels "$pin" pin 'p{218,119}.r>.9&&p{218,119}.g<.5'
+[[ $(xwininfo -id "$pin" |awk '/Width:/{print $2}') == "$((956+2*pin_margin))" ]]
+point="$((218+pin_margin)),$((119+pin_margin))"
+wait_pixels "$pin" pin "p{$point}.r>.9&&p{$point}.g<.5"
 xprop -id "$pin" _NET_WM_STATE |grep -q _NET_WM_STATE_ABOVE
 xdotool mousemove --window "$pin" 210 161 sleep .25 click 3
 menu=$(wait_arm '^贴图操作 · NekoPix$')
@@ -32,6 +34,14 @@ if [[ $suite == gnomearm-compact ]];then
         return 1
     }
     wait_width 232
+    # No preferences file is preloaded. Drag the top item below the third.
+    xdotool mousemove --window "$menu" 65 22 sleep .4 mousedown 1 sleep .25 mousemove --window "$menu" 65 86 sleep .6 mouseup 1
+    for _ in {1..100};do
+        if python3 -c 'import json,sys;sys.exit(json.load(open(sys.argv[1]))["pin_menu_items"][:3]!=["pen","save-as","copy"])' "$XDG_CONFIG_HOME/neko-pix/options.json" 2>/dev/null;then break;fi
+        sleep .4
+    done
+    python3 -c 'import json,sys;assert json.load(open(sys.argv[1]))["pin_menu_items"][:3]==["pen","save-as","copy"]' "$XDG_CONFIG_HOME/neko-pix/options.json"
+    echo "OK  ARM64 default compact menu and direct drag saved"
     xdotool key Right
     wait_width 414
     xdotool key Left

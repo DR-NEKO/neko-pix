@@ -306,6 +306,47 @@ pub fn check(map: &Map) -> Result<()> {
     ensure!(map.keys().all(|id| all.contains(id)), "存在不认识的操作");
     Ok(())
 }
+pub type OutputSpec = (&'static str, &'static str, &'static str, &'static str);
+pub const OUTPUTS: &[OutputSpec] = &[
+    ("undo", "undo", "撤销", "Ctrl+Z"),
+    ("redo", "redo", "重做", "Ctrl+Y"),
+    ("scroll", "scroll", "长截图 · 右键横向", "L"),
+    ("video", "video", "录屏选项 · 右键快录", "Shift+G"),
+    ("ocr", "ocr", "文字识别", "Shift+C"),
+    ("pin", "pin", "贴到屏幕", "2"),
+    ("save-as", "save-as", "另存为 · 右键快存", "Ctrl+S"),
+    ("close", "close", "取消", "Esc"),
+    ("copy", "copy", "复制图片", "Ctrl+C"),
+    ("save", "save", "快速保存", "Ctrl+Shift+S"),
+    ("scan", "scan", "二维码与条码", "Ctrl+K"),
+    ("quick-text", "text", "提字并复制", "Ctrl+Shift+X"),
+    ("collage", "combine", "加入拼图", "Ctrl+J"),
+    ("print", "print", "打印预览", "Ctrl+P"),
+    ("beauty", "sparkle", "美化", "Shift+B"),
+    ("redact", "privacy", "自动脱敏", "Shift+R"),
+    ("size", "size", "尺寸", "D"),
+    ("horizontal", "horizontal-scroll", "横向长截图", "Shift+L"),
+    ("private", "privacy", "私密模式", "Q"),
+    ("watermark", "droplet", "水印", "Shift+W"),
+    ("cutout", "lasso", "自由选区", "Shift+X"),
+    ("live", "live", "窗口贴图", "Alt+W"),
+];
+pub fn default_outputs() -> Vec<String> {
+    OUTPUTS[..9].iter().map(|item| item.0.to_owned()).collect()
+}
+pub fn outputs(prefs: &Prefs, editing: bool) -> Vec<OutputSpec> {
+    let mut entries: Vec<_> = prefs
+        .output_tools
+        .iter()
+        .filter(|id| !editing || !matches!(id.as_str(), "scroll" | "horizontal" | "video" | "live"))
+        .filter_map(|id| OUTPUTS.iter().find(|item| item.0 == id).copied())
+        .collect();
+    if editing && entries.is_empty() {
+        entries.push(("pin", "pin", "应用到贴图", "Enter"));
+    }
+    entries
+}
+
 pub fn default_order() -> Vec<String> {
     TOOLS.iter().map(|t| t.1.to_owned()).collect()
 }

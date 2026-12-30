@@ -73,10 +73,20 @@ if [[ $suite == sound* ]];then
 fi
 if [[ $suite == ime* || $suite == gnome-ime* ]]; then source tests/ime-start.sh; fi
 case "$suite" in
-    pin-compact|gnome-pin-compact|gnomearm-compact)
+    gnome-pin-upgrade)
         mkdir -p "$XDG_CONFIG_HOME/neko-pix"
-        echo '{"pin_menu_compact":true}' >"$XDG_CONFIG_HOME/neko-pix/options.json"
+        echo '{"pin_menu_compact":false,"pin_shadow":false,"pin_shadow_size":12,"pin_shadow_opacity":45}' >"$XDG_CONFIG_HOME/neko-pix/options.json"
         ;;
+    pin-menu|gnome-pin-menu|pin-flow|gnome-pin-flow)
+        mkdir -p "$XDG_CONFIG_HOME/neko-pix"
+        echo '{"pin_defaults_version":1,"pin_menu_compact":false,"pin_shadow":false}' >"$XDG_CONFIG_HOME/neko-pix/options.json"
+        ;;
+esac
+# Image coordinates exclude the compositor shadow. Openbox has no compositor.
+pin_margin=0
+case "$suite" in
+    gnome-pin-menu|gnome-pin-flow) ;;
+    gnome*) pin_margin=$(awk -v scale="${GPUI_X11_SCALE_FACTOR:-1}" 'BEGIN{print int(16*scale+.5)}') ;;
 esac
 launch=()
 if [[ $suite == background-latency ]];then launch=(background);fi

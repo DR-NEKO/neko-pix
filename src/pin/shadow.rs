@@ -172,6 +172,8 @@ mod tests {
     fn shadow_keeps_origin_and_is_optional() {
         let image = Rect::new(0, 23, 397, 157);
         let mut prefs = Prefs::default();
+        assert_eq!(margin(&prefs, true, 1.), 16);
+        prefs.pin_shadow = false;
         assert_eq!(margin(&prefs, true, 1.), 0);
         prefs.pin_shadow = true;
         prefs.pin_shadow_size = 11;
