@@ -1,5 +1,6 @@
 //! Serialized preferences contain no captured pixels, recognized text or paths
 //! of previously opened files. Session-only state is kept separate.
+pub mod anchors;
 use crate::{color, config_dir, document::Rect};
 use anyhow::{Context, Result, ensure};
 use gpui::{App, Global};
@@ -63,6 +64,7 @@ pub struct Prefs {
     pub theme: Theme,
     pub accent: u32,
     pub handles: u8,
+    pub anchors: anchors::AnchorStyle,
     pub dim: u8,
     pub pointer: bool,
     pub auto_qr: bool,
@@ -97,7 +99,8 @@ impl Default for Prefs {
         Self {
             theme: Theme::System,
             accent: 0x2ed6b9,
-            handles: 8,
+            handles: 10,
+            anchors: Default::default(),
             dim: 51,
             pointer: false,
             auto_qr: true,
@@ -137,7 +140,10 @@ impl Prefs {
             "历史保留数量或时间无效"
         );
         ensure!(
-            self.accent <= 0xffffff && (5..=16).contains(&self.handles) && self.dim <= 90,
+            self.accent <= 0xffffff
+                && (5..=16).contains(&self.handles)
+                && self.dim <= 90
+                && self.anchors.valid(self.handles),
             "选区外观配置无效"
         );
         ensure!(

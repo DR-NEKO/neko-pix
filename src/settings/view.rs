@@ -520,21 +520,6 @@ impl Preferences {
                     })),
             )
         }
-        let mut handles = line("锚点大小");
-        for n in [6, 8, 10, 14] {
-            handles = handles.child(
-                dynamic(
-                    ("handle", n as usize),
-                    "",
-                    format!("{n} px"),
-                    self.draft.handles == n as u8,
-                )
-                .on_click(cx.listener(move |s, _, _, cx| {
-                    s.draft.handles = n as u8;
-                    cx.notify()
-                })),
-            )
-        }
         let mut dim = line("选区外暗度");
         for n in [20, 35, 51, 65, 80] {
             dim = dim.child(
@@ -562,11 +547,9 @@ impl Preferences {
             )
         }
         vec![
-            section("界面与选框")
-                .child(theme)
-                .child(accents)
-                .child(handles)
-                .child(dim),
+            section("界面").child(theme),
+            self.anchor_settings(cx),
+            section("选框").child(accents).child(dim),
             section("取色器")
                 .child(formats)
                 .child(row().child(self.fields.field(8, "自定义模板")))

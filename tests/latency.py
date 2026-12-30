@@ -42,7 +42,13 @@ key = lambda name: code(d, bind(X, "XStringToKeysym", U, S)(name.encode()))
 legacy = bool(os.getenv("NPIX_BENCH_LEGACY"))
 ctrl, alt, one, copy = map(key, ("Control_L", "Alt_L", "a" if legacy else "1", "c"))
 x, y, w, h = (width - 658) // 2, (height - 372) // 2, 658, 372
-if os.getenv("NPIX_BENCH_LARGE"):
+drag = bool(os.getenv("NPIX_BENCH_DRAG"))
+if drag:
+    assert width >= 1280 and height >= 800
+    motion = bind(Xt, "XTestFakeMotionEvent", I, P, I, I, I, U)
+    button = bind(Xt, "XTestFakeButtonEvent", I, P, I, I, U)
+    x, y, w, h = 32, 32, width - 64, height - 64
+elif os.getenv("NPIX_BENCH_LARGE"):
     x, y, w, h = 64, 64, width - 128, height - 128
 selection = bind(X, "XInternAtom", U, P, S, I)(d, b"CLIPBOARD", 0)
 owner = bind(X, "XGetSelectionOwner", U, P, U)
@@ -119,6 +125,11 @@ bench = {"screen": [width, height], "cycles": count, "before_MiB": mem()}
 fd_dir = Path("/proc") / pid / "fd"
 bench["fds_before"] = len(list(fd_dir.iterdir()))
 visible, closed, ownership, read = [], [], [], []
+if drag:
+    # First measure the full candidate, then drag an inset manual crop.
+    # Each source pixel is inside the solid window so we can verify RGBA.
+    w, h = w - 64, h - 64
+    bench["manual_drag"] = True
 bench["selection"] = [w, h]
 bench["extra_idle_s"] = idle
 bench["pause_before_copy_s"] = float(os.getenv("NPIX_BENCH_PAUSE", 0))
@@ -132,6 +143,12 @@ for i in range(count + 1):
         bench["open_MiB"] = mem()
     else:
         visible.append(shown)
+    if drag:
+        motion(d, screen, x + 32, y + 32, 0)
+        button(d, 1, 1, 35)
+        motion(d, screen, x + 32 + w, y + 32 + h, 65)
+        button(d, 1, 0, 40)
+        sync(d, 0)
     if pause := float(os.getenv("NPIX_BENCH_PAUSE", 0)):
         time.sleep(pause)
     previous = owner(d, selection)

@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::VecDeque,
     fs,
-    io::Cursor,
+    io::{Cursor, Read, Write},
     path::{Path, PathBuf},
     sync::{Arc, mpsc},
     thread,
@@ -52,6 +52,10 @@ pub struct Record {
     #[serde(skip)]
     flat: Option<Arc<RgbaImage>>,
     #[serde(skip)]
+    packed: Option<Arc<Vec<u8>>>,
+    #[serde(skip)]
+    tried: bool,
+    #[serde(skip)]
     disk: bool,
 }
 impl Record {
@@ -71,12 +75,26 @@ impl Record {
             width,
             height,
             flat,
+            packed: None,
+            tried: false,
             disk: false,
         }
+    }
+    fn unpack(&self, bytes: &[u8]) -> Result<RgbaImage> {
+        let size = self.width as usize * self.height as usize * 4;
+        let mut rgba = Vec::with_capacity(size);
+        flate2::read::ZlibDecoder::new(bytes)
+            .take(size as u64 + 1)
+            .read_to_end(&mut rgba)?;
+        ensure!(rgba.len() == size, "历史像素长度错误");
+        RgbaImage::from_raw(self.width, self.height, rgba).context("无法恢复历史像素")
     }
     pub fn thumbnail(&self) -> Result<RgbaImage> {
         if let Some(img) = &self.flat {
             return Ok(crate::ui::thumbnail(img, 164, 100));
+        }
+        if let Some(bytes) = &self.packed {
+            return Ok(crate::ui::thumbnail(&self.unpack(bytes)?, 164, 100));
         }
         ensure!(self.disk && self.kind != Kind::Area, "无可用图像");
         let full = crate::read_image(&name(&storage().join("recent-v1"), self.id, "png"))?;
@@ -271,7 +289,7 @@ impl History {
                 }
             }
             self.entries
-                .retain(|r| r.flat.is_some() || r.kind == Kind::Area);
+                .retain(|r| r.flat.is_some() || r.packed.is_some() || r.kind == Kind::Area);
             // A disk-only record can have an editable undo snapshot. Once
             // its entry is gone, that snapshot is unreachable from restore().
             if self
@@ -409,6 +427,9 @@ impl History {
         if let Some(flat) = &r.flat {
             return Ok(flat.clone());
         }
+        if let Some(bytes) = &r.packed {
+            return Ok(Arc::new(r.unpack(bytes)?));
+        }
         ensure!(r.disk && r.kind != Kind::Area, "无可用的像素");
         self.writer.wait();
         let image = crate::read_image(&name(&self.dir, id, "png"))?;
@@ -456,10 +477,54 @@ impl History {
             if r.disk {
                 let mut metadata = r.clone();
                 metadata.flat = None;
+                metadata.packed = None;
                 self.writer.add(Job::Add(metadata));
             }
         }
     }
+    // Only retain one candidate outside History while a background job runs.
+    // The editable restore snapshot still owns its base, so avoid compressing
+    // that allocation until another pin replaces it.
+    pub fn compact_candidate(&self) -> Option<CompactJob> {
+        self.entries.iter().find_map(|r| {
+            let flat = r.flat.as_ref()?;
+            if r.tried
+                || flat.len() < 512 * 1024
+                || self
+                    .last_pin
+                    .as_ref()
+                    .is_some_and(|(_, doc)| Arc::ptr_eq(&doc.base, flat))
+            {
+                return None;
+            }
+            let previous = self
+                .entries
+                .iter()
+                .filter(|r| (r.width, r.height) == flat.dimensions())
+                .filter_map(|r| r.packed.as_ref().map(Arc::downgrade))
+                .collect();
+            Some(CompactJob {
+                image: flat.clone(),
+                previous,
+            })
+        })
+    }
+    pub fn compact(&mut self, image: &Arc<RgbaImage>, packed: Option<Arc<Vec<u8>>>) {
+        for record in &mut self.entries {
+            if record
+                .flat
+                .as_ref()
+                .is_some_and(|flat| Arc::ptr_eq(flat, image))
+            {
+                record.tried = true;
+                if packed.is_some() {
+                    record.flat = None;
+                    record.packed = packed.clone();
+                }
+            }
+        }
+    }
+
     pub fn trim(&mut self) {
         let mut seen = [0usize; 3];
         let mut mem = 0usize;
@@ -480,19 +545,29 @@ impl History {
                     continue;
                 }
             }
-            if let Some(image) = &r.flat {
-                if counted.contains(&Arc::as_ptr(image)) {
+            let allocation = r
+                .flat
+                .as_ref()
+                .map(|image| (Arc::as_ptr(image) as usize, image.len()))
+                .or_else(|| {
+                    r.packed
+                        .as_ref()
+                        .map(|bytes| (Arc::as_ptr(bytes) as usize, bytes.capacity()))
+                });
+            if let Some((allocation, size)) = allocation {
+                if counted.contains(&allocation) {
                     continue;
                 }
-                if mem + image.len() > MEMORY && mem > 0 {
+                if mem + size > MEMORY && mem > 0 {
                     if r.disk {
-                        r.flat = None
+                        r.flat = None;
+                        r.packed = None
                     } else {
                         drop.push(r.id)
                     }
                 } else {
-                    counted.insert(Arc::as_ptr(image));
-                    mem += image.len()
+                    counted.insert(allocation);
+                    mem += size
                 }
             }
         }
@@ -504,6 +579,45 @@ impl History {
         }
     }
 }
+pub struct CompactJob {
+    image: Arc<RgbaImage>,
+    previous: Vec<std::sync::Weak<Vec<u8>>>,
+}
+impl CompactJob {
+    pub fn run(self) -> (Arc<RgbaImage>, Option<Arc<Vec<u8>>>) {
+        // Never decompress an older screenshot on the hotkey path. Compare
+        // exact compressed streams on the worker, including repeated copies
+        // made in separate sessions of the editor.
+        let packed = pack(&self.image).map(|bytes| {
+            self.previous
+                .into_iter()
+                .filter_map(|weak| weak.upgrade())
+                .find(|old| old.as_slice() == bytes.as_slice())
+                .unwrap_or_else(|| Arc::new(bytes))
+        });
+        (self.image, packed)
+    }
+}
+
+// Stop early on photographic/noisy captures. Never allocate a second full
+// desktop to compress it. The memory-only representation is never serialized.
+fn pack(image: &RgbaImage) -> Option<Vec<u8>> {
+    let limit = (image.len() / 2).min(8 * 1024 * 1024);
+    let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
+    for chunk in image.as_raw().chunks(64 * 1024) {
+        encoder.write_all(chunk).ok()?;
+        if encoder.get_ref().len() > limit {
+            return None;
+        }
+    }
+    let mut bytes = encoder.finish().ok()?;
+    if bytes.len() > limit {
+        return None;
+    }
+    bytes.shrink_to_fit();
+    Some(bytes)
+}
+
 pub fn configure(prefs: &Prefs, cx: &mut App) {
     cx.global_mut::<History>().configure(prefs)
 }
@@ -522,6 +636,36 @@ mod tests {
             .begin(crate::annotations::Tool::Mask, (1, 1), [15, 25, 35, 255], 2);
         d.marks.finish((38, 28));
         d
+    }
+    #[test]
+    fn compact_history_is_lossless_shared_and_does_not_revive_deleted_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut history = History::empty(dir.path().to_owned(), &Prefs::default());
+        let img = Arc::new(RgbaImage::from_fn(640, 320, |x, y| {
+            image::Rgba([x as u8, 9, 77, y as u8])
+        }));
+        for _ in 0..2 {
+            history.capture(&Meta::default(), None, Some(img.clone()));
+        }
+        let (pending, bytes) = history.compact_candidate().unwrap().run();
+        history.compact(&pending, bytes);
+        history.capture(&Meta::default(), None, Some(Arc::new((*img).clone())));
+        let (pending, bytes) = history.compact_candidate().unwrap().run();
+        history.compact(&pending, bytes.clone());
+        let a = &history.entries[0];
+        let b = &history.entries[1];
+        assert!(Arc::ptr_eq(
+            a.packed.as_ref().unwrap(),
+            b.packed.as_ref().unwrap()
+        ));
+        assert!(a.flat.is_none() && b.flat.is_none());
+        assert_eq!(history.pixels(a.id).unwrap(), img);
+        assert_eq!(a.thumbnail().unwrap(), crate::ui::thumbnail(&img, 164, 100));
+        assert!(history.compact_candidate().is_none());
+        history.clear();
+        history.compact(&pending, bytes);
+        assert!(history.entries.is_empty());
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
     }
     #[test]
     fn private_and_disabled_history_do_not_write_or_restore() {

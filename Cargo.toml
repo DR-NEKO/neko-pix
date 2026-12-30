@@ -1,6 +1,6 @@
 [package]
 name = "neko-pix"
-version = "0.9.3"
+version = "0.9.4"
 edition = "2024"
 rust-version = "1.101"
 publish = false
@@ -27,7 +27,7 @@ tiny-skia = { version = "0.12", default-features = false, features = ["std"] }
 imageproc = { version = "0.25", default-features = false }
 fontdb = "0.23"
 ab_glyph = "0.2"
-x11rb = { version = "0.13", features = ["shape", "xfixes", "randr", "xtest", "composite", "damage", "xinput", "res", "render"] }
+x11rb = { version = "0.13", features = ["shape", "xfixes", "randr", "xtest", "composite", "damage", "xinput", "res", "render", "shm"] }
 raw-window-handle = "0.6"
 async-channel = "2"
 arboard = { version = "3", default-features = false, features = ["image-data"] }
@@ -46,3 +46,5 @@ strip = true
 # Local X11 input-method fixes and first-frame hook against gpui_platform_linux 0.3.0.
 [patch.crates-io]
 gpui_platform_linux = { path = "vendor/gpui_platform_linux" }
+# Fixed lossless PNG predictor and X11 INCR support for oversized clipboard images.
+arboard = { path = "vendor/arboard" }

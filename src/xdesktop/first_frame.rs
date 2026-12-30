@@ -5,8 +5,11 @@
 use super::*;
 use crate::document::Rect;
 use gpui::RenderImage;
+use std::fs::File;
+use std::io::Read;
 use x11rb::connection::RequestConnection;
 use x11rb::protocol::render::{Color, ConnectionExt as _, CreatePictureAux, PictOp};
+use x11rb::protocol::shm;
 use x11rb::xcb_ffi::XCBConnection;
 
 pub const ID: &str = "neko-pix-capture";
@@ -27,7 +30,11 @@ fn color(rgb: u32, alpha: u16) -> Color {
 #[derive(Clone)]
 pub struct Frozen {
     snapshot: Arc<Snapshot>,
-    pending: std::rc::Rc<std::cell::OnceCell<std::sync::mpsc::Receiver<Result<RgbaImage>>>>,
+    pending: std::rc::Rc<std::cell::OnceCell<Readback>>,
+}
+struct Readback {
+    region: Rect,
+    receiver: std::sync::mpsc::Receiver<Result<RgbaImage>>,
 }
 
 struct Snapshot {
@@ -106,30 +113,91 @@ impl Frozen {
     }
     // Start only after mapping the candidate. GPUI can finish window setup
     // concurrently. Both paths keep the pixmap alive until readback ends.
-    fn prefetch(&self, executor: &gpui::BackgroundExecutor) {
+    pub fn prefetch(&self, region: Rect, executor: &gpui::BackgroundExecutor) {
         let (send, recv) = std::sync::mpsc::sync_channel(1);
-        if self.pending.set(recv).is_ok() {
+        if self
+            .pending
+            .set(Readback {
+                region,
+                receiver: recv,
+            })
+            .is_ok()
+        {
             let snapshot = self.snapshot.clone();
             executor
                 .spawn(async move {
-                    let _ = send.send(snapshot.read());
+                    let _ = send.send(snapshot.read(region));
                 })
                 .detach();
         }
     }
-    pub fn pixels(self) -> Result<RgbaImage> {
-        if let Some(receiver) = self.pending.get() {
-            return receiver.recv().context("截图读取任务中断")?;
+    pub fn pixels(&mut self, region: Rect) -> Result<RgbaImage> {
+        if let Some(job) = std::mem::take(&mut self.pending).get()
+            && job.region == region
+        {
+            return job.receiver.recv().context("截图读取任务中断")?;
         }
-        self.snapshot.read()
+        self.snapshot.read(region)
     }
 }
 
 impl Snapshot {
-    fn read(&self) -> Result<RgbaImage> {
+    // Fetch large ZPixmaps via an X11-owned descriptor. No persistent
+    // SysV segment, raw pointer, file on disk or requirement for XShm.
+    fn shared_read(&self, region: Rect) -> Result<RgbaImage> {
+        let c = self.conn.as_ref();
+        let version = shm::query_version(c)?.reply()?;
+        ensure!(
+            (version.major_version, version.minor_version) >= (1, 2),
+            "no MIT-SHM 1.2"
+        );
+        let id = c.generate_id()?;
+        let len = region.w as u32 * region.h as u32 * 4;
+        let file = File::from(shm::create_segment(c, id, len, false)?.reply()?.shm_fd);
+        let sent = shm::get_image(
+            c,
+            self.id,
+            region.x as i16,
+            region.y as i16,
+            region.w as u16,
+            region.h as u16,
+            u32::MAX,
+            u8::from(ImageFormat::Z_PIXMAP),
+            id,
+            0,
+        );
+        shm::detach(c, id)?;
+        let reply = sent?.reply()?;
+        ensure!(
+            reply.size == len && reply.depth == 24,
+            "unexpected XShm image"
+        );
+        let mut data = Vec::with_capacity(len as usize);
+        file.take(u64::from(len)).read_to_end(&mut data)?;
+        ensure!(data.len() == len as usize, "incomplete XShm image");
+        for pixel in data.as_chunks_mut::<4>().0 {
+            *pixel = crate::ui::swap_red_blue(*pixel);
+            pixel[3] = 255;
+        }
+        RgbaImage::from_raw(region.w as u32, region.h as u32, data).context("截图像素不完整")
+    }
+    fn read(&self, region: Rect) -> Result<RgbaImage> {
+        ensure!(
+            region.valid()
+                && region.intersect(Rect::new(0, 0, self.width.into(), self.height.into()))
+                    == Some(region),
+            "截图范围无效"
+        );
+        if region.w * region.h >= 1_500_000
+            && std::env::var_os("NEKOPIX_NO_SHM").is_none()
+            && let Ok(img) = self.shared_read(region)
+        {
+            log::info!("Read local X11 snapshot via MIT-SHM");
+            return Ok(img);
+        }
         // Bounded replies keep x11rb's receive buffer small even on 4K
         // displays. All strips come from one frozen pixmap, never live root.
-        let (w, h) = (usize::from(self.width), usize::from(self.height));
+        let (w, h) = (region.w as usize, region.h as usize);
         let rows = (512 * 1024 / (w * 4)).max(1);
         let mut result = Vec::with_capacity(w * h);
         let mut requests = Vec::new();
@@ -140,9 +208,9 @@ impl Snapshot {
                 self.conn.get_image(
                     ImageFormat::Z_PIXMAP,
                     self.id,
-                    0,
-                    y as i16,
-                    self.width,
+                    region.x as i16,
+                    (region.y + y as i32) as i16,
+                    region.w as u16,
                     count as u16,
                     u32::MAX,
                 )?,
@@ -186,6 +254,7 @@ pub fn prepare(
     selection: Rect,
     accent: u32,
     dim: u8,
+    read_area: Rect,
     executor: gpui::BackgroundExecutor,
 ) -> std::rc::Rc<gpui_platform_linux::PopupFrame> {
     let start = std::time::Instant::now();
@@ -208,7 +277,20 @@ pub fn prepare(
                     .any(|f| f.depth == depth && f.bits_per_pixel == 32),
             "unsupported visual"
         );
+        // The popup is opaque even on ARGB visuals. Tell Mutter it can
+        // skip compositing windows behind the frozen desktop.
+        let opaque = xcb.intern_atom(false, b"_NET_WM_OPAQUE_REGION")?;
         let formats = xcb.render_query_pict_formats()?.reply()?;
+        if let Ok(atom) = opaque.reply() {
+            use x11rb::wrapper::ConnectionExt as _;
+            let _ = xcb.change_property32(
+                PropMode::REPLACE,
+                id,
+                atom.atom,
+                AtomEnum::CARDINAL,
+                &[0, 0, u32::from(w), u32::from(h)],
+            );
+        }
         let fmt = formats
             .formats
             .iter()
@@ -345,7 +427,7 @@ pub fn prepare(
             && let Preview::Frozen(frame) = image
         {
             log::info!("X11 popup setup {setup:?}, mapped {:?}", start.elapsed());
-            frame.prefetch(&executor);
+            frame.prefetch(read_area, &executor);
         }
         drawn
     })

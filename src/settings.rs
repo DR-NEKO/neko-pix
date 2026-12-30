@@ -1,5 +1,6 @@
 //! Staged preferences. The global hotkeys, autostart entry and the user's
 //! saved settings are changed only by an explicit Apply.
+mod anchors;
 mod view;
 use crate::{
     Core, DEFAULT_KEYS, PIX_KEYS,
@@ -9,6 +10,7 @@ use crate::{
     shortcuts::{self, Scope},
     ui::*,
 };
+use anchors::{FILL, OUTLINE};
 use anyhow::{Context as _, Result, ensure};
 use gpui::{prelude::*, *};
 use serde::{Deserialize, Serialize};
@@ -161,7 +163,11 @@ fn entries(p: &Prefs, keys: &[String; 3], cx: &mut App) -> Fields {
             p.profiles
                 .iter()
                 .flat_map(|profile| [profile.name.clone(), home::readable(&profile.key)]),
-        ),
+        )
+        .chain([
+            anchors::hex(p.anchors.fill),
+            anchors::hex(p.anchors.outline_color),
+        ]),
         cx,
     )
 }
@@ -201,6 +207,7 @@ fn open_to(page: Option<Page>, cx: &mut App) {
         let fields = entries(&draft, &keys, cx);
         cx.new(|cx: &mut Context<Preferences>| {
             float_while_active(win, cx);
+            anchors::observe(&fields, cx);
             Preferences {
                 focus,
                 page: page.unwrap_or(Page::General),
@@ -281,6 +288,10 @@ impl Preferences {
             .parse()
             .context("保留天数应为 0 至 365")?;
         p.color_template = self.fields.text(8, cx);
+        p.anchors.fill = anchors::parse(&self.fields.text(FILL, cx))
+            .context("锚点填色需要六位十六进制颜色，如 #FFFFFF")?;
+        p.anchors.outline_color = anchors::parse(&self.fields.text(OUTLINE, cx))
+            .context("锚点描边需要六位十六进制颜色，如 #008F7B")?;
         let keys = self.global_keys(cx);
         for (i, entry) in p.profiles.iter_mut().enumerate() {
             let slot = crate::workflow::FIELD + i * 2;
@@ -320,6 +331,7 @@ impl Preferences {
         let path = self.fields.text(9, cx);
         self.draft = file.options;
         self.fields = entries(&self.draft, &file.keys, cx);
+        anchors::observe(&self.fields, cx);
         self.fields.set(9, path, cx);
         self.reset_inputs(cx);
     }
@@ -494,7 +506,17 @@ impl Preferences {
                         i..i + 2
                     }
                     Page::Privacy => 6..8,
-                    Page::Look => 8..9,
+                    Page::Look => {
+                        let slots = [FILL, OUTLINE, 8];
+                        let next = slots
+                            .iter()
+                            .position(|&i| self.fields.0[i].read(cx).focus_handle(cx).is_focused(w))
+                            .map(|i| (i + if k.modifiers.shift { 2 } else { 1 }) % 3)
+                            .unwrap_or(0);
+                        self.fields.focus(slots[next], w, cx);
+                        cx.stop_propagation();
+                        return;
+                    }
                     Page::Backup => 9..10,
                     _ => 0..0,
                 };

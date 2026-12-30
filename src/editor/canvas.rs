@@ -153,17 +153,11 @@ impl Editor {
                 .border_2()
                 .border_color(rgb(prefs.accent)),
         );
-        if self.selected.is_some() && self.resizable() {
-            let size = f32::from(prefs.handles);
-            for p in r.anchors() {
-                let (ax, ay) = v.pos(p);
-                nodes = nodes.child(
-                    layer(ax - size / 2., ay - size / 2., size, size)
-                        .bg(rgb(WHITE))
-                        .border_1()
-                        .border_color(rgb(TEAL))
-                        .rounded(px(2.)),
-                );
+        if (self.selected.is_some() || self.candidate_handle().is_some()) && self.resizable() {
+            for (i, p) in r.anchors().into_iter().enumerate() {
+                if prefs.anchors.visible(i) {
+                    nodes = nodes.child(prefs.anchors.marker(prefs.handles, v.pos(p)));
+                }
             }
         }
         if let Some(i) = self.picked
@@ -283,12 +277,18 @@ impl Render for Editor {
             && !self.magnify
             && self.selected.is_none()
             && self.drag.is_none();
+        if !waiting && let Some((frame, _)) = &self.partial {
+            frame.prefetch(frame.area(), cx.background_executor());
+        }
         if !waiting
             && let Some(frame) = self.preview.take()
             && let Err(err) = frame.finish()
         {
             win.remove_window();
             cx.defer(move |cx| crate::report(format!("截图渲染器无法启动  {err}"), cx));
+            return div();
+        }
+        if !waiting && !self.load_desktop(win, cx) {
             return div();
         }
         if self.cutting.is_some() {

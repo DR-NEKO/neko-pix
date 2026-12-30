@@ -1,0 +1,1974 @@
+{
+  "0.9.3": {
+    "gnome": {
+      "screen": [
+        1920,
+        1080
+      ],
+      "cycles": 20,
+      "before_MiB": {
+        "VmHWM": 161.4,
+        "VmRSS": 140.1,
+        "RssAnon": 41.6
+      },
+      "fds_before": 27,
+      "selection": [
+        658,
+        372
+      ],
+      "extra_idle_s": 0.0,
+      "pause_before_copy_s": 0.0,
+      "first_ms": 77.2,
+      "open_MiB": {
+        "VmHWM": 161.4,
+        "VmRSS": 149.7,
+        "RssAnon": 50.9
+      },
+      "first_read_ms": 10.26,
+      "copy_owner_ms": {
+        "median": 2.4,
+        "p95": 2.6,
+        "max": 4.11
+      },
+      "copy_read_ms": {
+        "median": 7.75,
+        "p95": 10.51,
+        "max": 11.05
+      },
+      "visible_ms": {
+        "median": 54.83,
+        "p95": 59.56,
+        "max": 66.13
+      },
+      "close_ms": {
+        "median": 33.08,
+        "p95": 38.73,
+        "max": 39.81
+      },
+      "after_MiB": {
+        "VmHWM": 161.4,
+        "VmRSS": 150.3,
+        "RssAnon": 51.4
+      },
+      "idle_cpu_one_core_pct": 0.0,
+      "idle_MiB": {
+        "VmHWM": 161.4,
+        "VmRSS": 142.4,
+        "RssAnon": 43.5
+      },
+      "fds_idle": 27
+    },
+    "openbox": {
+      "screen": [
+        1920,
+        1080
+      ],
+      "cycles": 20,
+      "before_MiB": {
+        "VmHWM": 164.8,
+        "VmRSS": 143.5,
+        "RssAnon": 43.0
+      },
+      "fds_before": 28,
+      "selection": [
+        658,
+        372
+      ],
+      "extra_idle_s": 0.0,
+      "pause_before_copy_s": 0.0,
+      "first_ms": 24.98,
+      "open_MiB": {
+        "VmHWM": 164.8,
+        "VmRSS": 143.6,
+        "RssAnon": 43.0
+      },
+      "first_read_ms": 20.41,
+      "copy_owner_ms": {
+        "median": 14.83,
+        "p95": 19.33,
+        "max": 19.51
+      },
+      "copy_read_ms": {
+        "median": 20.26,
+        "p95": 24.29,
+        "max": 25.64
+      },
+      "visible_ms": {
+        "median": 18.64,
+        "p95": 25.73,
+        "max": 28.81
+      },
+      "close_ms": {
+        "median": 15.88,
+        "p95": 20.41,
+        "max": 20.48
+      },
+      "after_MiB": {
+        "VmHWM": 164.8,
+        "VmRSS": 153.0,
+        "RssAnon": 51.8
+      },
+      "idle_cpu_one_core_pct": 0.0,
+      "idle_MiB": {
+        "VmHWM": 164.8,
+        "VmRSS": 145.9,
+        "RssAnon": 44.7
+      },
+      "fds_idle": 28
+    },
+    "2560x1440": {
+      "screen": [
+        2560,
+        1440
+      ],
+      "cycles": 10,
+      "before_MiB": {
+        "VmHWM": 164.4,
+        "VmRSS": 142.7,
+        "RssAnon": 42.6
+      },
+      "fds_before": 28,
+      "selection": [
+        658,
+        372
+      ],
+      "extra_idle_s": 0.0,
+      "pause_before_copy_s": 0.0,
+      "first_ms": 42.8,
+      "open_MiB": {
+        "VmHWM": 164.4,
+        "VmRSS": 142.7,
+        "RssAnon": 42.6
+      },
+      "first_read_ms": 32.06,
+      "copy_owner_ms": {
+        "median": 21.11,
+        "p95": 28.1,
+        "max": 28.1
+      },
+      "copy_read_ms": {
+        "median": 25.93,
+        "p95": 33.76,
+        "max": 33.76
+      },
+      "visible_ms": {
+        "median": 30.38,
+        "p95": 43.82,
+        "max": 43.82
+      },
+      "close_ms": {
+        "median": 22.0,
+        "p95": 29.24,
+        "max": 29.24
+      },
+      "after_MiB": {
+        "VmHWM": 165.2,
+        "VmRSS": 150.3,
+        "RssAnon": 49.7
+      },
+      "idle_cpu_one_core_pct": 0.0,
+      "idle_MiB": {
+        "VmHWM": 165.2,
+        "VmRSS": 144.7,
+        "RssAnon": 44.1
+      },
+      "fds_idle": 28
+    },
+    "3840x2160": {
+      "screen": [
+        3840,
+        2160
+      ],
+      "cycles": 10,
+      "before_MiB": {
+        "VmHWM": 164.6,
+        "VmRSS": 142.9,
+        "RssAnon": 42.7
+      },
+      "fds_before": 28,
+      "selection": [
+        658,
+        372
+      ],
+      "extra_idle_s": 0.0,
+      "pause_before_copy_s": 0.0,
+      "first_ms": 107.18,
+      "open_MiB": {
+        "VmHWM": 164.6,
+        "VmRSS": 143.1,
+        "RssAnon": 42.7
+      },
+      "first_read_ms": 55.38,
+      "copy_owner_ms": {
+        "median": 55.39,
+        "p95": 69.83,
+        "max": 69.83
+      },
+      "copy_read_ms": {
+        "median": 61.38,
+        "p95": 75.67,
+        "max": 75.67
+      },
+      "visible_ms": {
+        "median": 55.98,
+        "p95": 107.23,
+        "max": 107.23
+      },
+      "close_ms": {
+        "median": 57.55,
+        "p95": 73.03,
+        "max": 73.03
+      },
+      "after_MiB": {
+        "VmHWM": 185.9,
+        "VmRSS": 153.5,
+        "RssAnon": 52.7
+      },
+      "idle_cpu_one_core_pct": 0.0,
+      "idle_MiB": {
+        "VmHWM": 185.9,
+        "VmRSS": 144.9,
+        "RssAnon": 44.1
+      },
+      "fds_idle": 28
+    },
+    "large": {
+      "screen": [
+        1920,
+        1080
+      ],
+      "cycles": 10,
+      "before_MiB": {
+        "VmHWM": 164.2,
+        "VmRSS": 142.9,
+        "RssAnon": 42.9
+      },
+      "fds_before": 28,
+      "selection": [
+        1792,
+        952
+      ],
+      "extra_idle_s": 0.0,
+      "pause_before_copy_s": 0.35,
+      "first_ms": 27.24,
+      "open_MiB": {
+        "VmHWM": 164.2,
+        "VmRSS": 143.0,
+        "RssAnon": 42.9
+      },
+      "first_read_ms": 25.8,
+      "copy_owner_ms": {
+        "median": 14.46,
+        "p95": 16.3,
+        "max": 16.3
+      },
+      "copy_read_ms": {
+        "median": 22.29,
+        "p95": 25.64,
+        "max": 25.64
+      },
+      "visible_ms": {
+        "median": 15.96,
+        "p95": 24.24,
+        "max": 24.24
+      },
+      "close_ms": {
+        "median": 22.91,
+        "p95": 28.27,
+        "max": 28.27
+      },
+      "after_MiB": {
+        "VmHWM": 241.0,
+        "VmRSS": 187.5,
+        "RssAnon": 87.0
+      },
+      "idle_cpu_one_core_pct": 0.0,
+      "idle_MiB": {
+        "VmHWM": 241.0,
+        "VmRSS": 170.8,
+        "RssAnon": 70.3
+      },
+      "fds_idle": 28
+    },
+    "bg": {
+      "screen": [
+        1920,
+        1080
+      ],
+      "cycles": 20,
+      "before_MiB": {
+        "VmHWM": 22.8,
+        "VmRSS": 22.8,
+        "RssAnon": 3.6
+      },
+      "fds_before": 26,
+      "selection": [
+        658,
+        372
+      ],
+      "extra_idle_s": 0.0,
+      "pause_before_copy_s": 0.0,
+      "first_ms": 28.27,
+      "open_MiB": {
+        "VmHWM": 23.4,
+        "VmRSS": 23.4,
+        "RssAnon": 3.6
+      },
+      "first_read_ms": 22.26,
+      "copy_owner_ms": {
+        "median": 16.25,
+        "p95": 21.07,
+        "max": 21.63
+      },
+      "copy_read_ms": {
+        "median": 21.8,
+        "p95": 27.76,
+        "max": 28.12
+      },
+      "visible_ms": {
+        "median": 20.94,
+        "p95": 30.36,
+        "max": 36.4
+      },
+      "close_ms": {
+        "median": 17.27,
+        "p95": 22.12,
+        "max": 22.69
+      },
+      "after_MiB": {
+        "VmHWM": 42.7,
+        "VmRSS": 34.8,
+        "RssAnon": 12.6
+      },
+      "idle_cpu_one_core_pct": 0.0,
+      "idle_MiB": {
+        "VmHWM": 42.7,
+        "VmRSS": 27.9,
+        "RssAnon": 5.6
+      },
+      "fds_idle": 27
+    },
+    "large_repeat": {
+      "screen": [
+        1920,
+        1080
+      ],
+      "cycles": 20,
+      "before_MiB": {
+        "VmHWM": 164.0,
+        "VmRSS": 142.8,
+        "RssAnon": 42.7
+      },
+      "fds_before": 28,
+      "selection": [
+        1792,
+        952
+      ],
+      "extra_idle_s": 0.0,
+      "pause_before_copy_s": 0.35,
+      "first_ms": 18.7,
+      "open_MiB": {
+        "VmHWM": 164.0,
+        "VmRSS": 142.9,
+        "RssAnon": 42.7
+      },
+      "first_read_ms": 21.15,
+      "copy_owner_ms": {
+        "median": 13.88,
+        "p95": 16.35,
+        "max": 17.91
+      },
+      "copy_read_ms": {
+        "median": 22.52,
+        "p95": 24.19,
+        "max": 24.62
+      },
+      "visible_ms": {
+        "median": 14.8,
+        "p95": 23.74,
+        "max": 23.82
+      },
+      "close_ms": {
+        "median": 20.65,
+        "p95": 25.46,
+        "max": 27.77
+      },
+      "after_MiB": {
+        "VmHWM": 246.3,
+        "VmRSS": 192.7,
+        "RssAnon": 91.7
+      },
+      "idle_cpu_one_core_pct": 0.0,
+      "idle_MiB": {
+        "VmHWM": 246.3,
+        "VmRSS": 172.4,
+        "RssAnon": 71.4
+      },
+      "fds_idle": 28
+    },
+    "manual_drag": {
+      "screen": [
+        1920,
+        1080
+      ],
+      "cycles": 20,
+      "before_MiB": {
+        "VmHWM": 164.7,
+        "VmRSS": 143.1,
+        "RssAnon": 42.5
+      },
+      "fds_before": 28,
+      "manual_drag": true,
+      "selection": [
+        1792,
+        952
+      ],
+      "extra_idle_s": 0.0,
+      "pause_before_copy_s": 0.35,
+      "first_ms": 22.62,
+      "open_MiB": {
+        "VmHWM": 164.7,
+        "VmRSS": 143.3,
+        "RssAnon": 42.5
+      },
+      "first_read_ms": 21.62,
+      "copy_owner_ms": {
+        "median": 16.19,
+        "p95": 16.45,
+        "max": 16.58
+      },
+      "copy_read_ms": {
+        "median": 24.61,
+        "p95": 27.75,
+        "max": 29.73
+      },
+      "visible_ms": {
+        "median": 16.7,
+        "p95": 24.08,
+        "max": 24.37
+      },
+      "close_ms": {
+        "median": 22.04,
+        "p95": 25.76,
+        "max": 29.88
+      },
+      "after_MiB": {
+        "VmHWM": 249.0,
+        "VmRSS": 195.6,
+        "RssAnon": 94.5
+      },
+      "idle_cpu_one_core_pct": 0.0,
+      "idle_MiB": {
+        "VmHWM": 249.0,
+        "VmRSS": 172.3,
+        "RssAnon": 71.1
+      },
+      "fds_idle": 28
+    },
+    "gnome_repeat": {
+      "screen": [
+        1920,
+        1080
+      ],
+      "cycles": 30,
+      "before_MiB": {
+        "VmHWM": 160.9,
+        "VmRSS": 139.3,
+        "RssAnon": 41.4
+      },
+      "fds_before": 27,
+      "selection": [
+        658,
+        372
+      ],
+      "extra_idle_s": 0.0,
+      "pause_before_copy_s": 0.0,
+      "first_ms": 81.39,
+      "open_MiB": {
+        "VmHWM": 160.9,
+        "VmRSS": 149.0,
+        "RssAnon": 50.8
+      },
+      "first_read_ms": 10.5,
+      "copy_owner_ms": {
+        "median": 2.33,
+        "p95": 4.22,
+        "max": 4.28
+      },
+      "copy_read_ms": {
+        "median": 7.68,
+        "p95": 9.46,
+        "max": 9.6
+      },
+      "visible_ms": {
+        "median": 52.59,
+        "p95": 68.38,
+        "max": 69.09
+      },
+      "close_ms": {
+        "median": 31.37,
+        "p95": 35.03,
+        "max": 35.78
+      },
+      "after_MiB": {
+        "VmHWM": 162.5,
+        "VmRSS": 154.1,
+        "RssAnon": 55.7
+      },
+      "idle_cpu_one_core_pct": 0.0,
+      "idle_MiB": {
+        "VmHWM": 162.5,
+        "VmRSS": 141.8,
+        "RssAnon": 43.4
+      },
+      "fds_idle": 27
+    },
+    "editor_idle": [
+      {
+        "step": "before",
+        "VmRSS": 143.1,
+        "RssAnon": 42.9,
+        "VmHWM": 164.4
+      },
+      {
+        "step": "1",
+        "VmRSS": 169.9,
+        "RssAnon": 67.5,
+        "VmHWM": 217.9
+      },
+      {
+        "step": "2",
+        "VmRSS": 173.4,
+        "RssAnon": 70.9,
+        "VmHWM": 229.9
+      },
+      {
+        "step": "3",
+        "VmRSS": 176.2,
+        "RssAnon": 73.7,
+        "VmHWM": 232.9
+      },
+      {
+        "step": "4",
+        "VmRSS": 179.6,
+        "RssAnon": 77.1,
+        "VmHWM": 236.0
+      },
+      {
+        "step": "5",
+        "VmRSS": 183.0,
+        "RssAnon": 80.6,
+        "VmHWM": 239.5
+      },
+      {
+        "step": "6",
+        "VmRSS": 186.6,
+        "RssAnon": 84.1,
+        "VmHWM": 243.0
+      },
+      {
+        "step": "idle",
+        "VmRSS": 186.6,
+        "RssAnon": 84.1,
+        "VmHWM": 243.0
+      }
+    ]
+  },
+  "0.9.4": {
+    "gnome": {
+      "screen": [
+        1920,
+        1080
+      ],
+      "cycles": 20,
+      "before_MiB": {
+        "VmHWM": 162.5,
+        "VmRSS": 140.8,
+        "RssAnon": 41.6
+      },
+      "fds_before": 27,
+      "selection": [
+        658,
+        372
+      ],
+      "extra_idle_s": 0.0,
+      "pause_before_copy_s": 0.0,
+      "first_ms": 92.76,
+      "open_MiB": {
+        "VmHWM": 162.5,
+        "VmRSS": 142.9,
+        "RssAnon": 43.3
+      },
+      "first_read_ms": 10.53,
+      "copy_owner_ms": {
+        "median": 2.4,
+        "p95": 4.62,
+        "max": 5.67
+      },
+      "copy_read_ms": {
+        "median": 9.96,
+        "p95": 11.84,
+        "max": 13.62
+      },
+      "visible_ms": {
+        "median": 50.46,
+        "p95": 59.42,
+        "max": 68.54
+      },
+      "close_ms": {
+        "median": 26.98,
+        "p95": 30.64,
+        "max": 37.0
+      },
+      "after_MiB": {
+        "VmHWM": 162.5,
+        "VmRSS": 155.0,
+        "RssAnon": 55.4
+      },
+      "idle_cpu_one_core_pct": 0.0,
+      "idle_MiB": {
+        "VmHWM": 162.5,
+        "VmRSS": 144.7,
+        "RssAnon": 45.0
+      },
+      "fds_idle": 27
+    },
+    "openbox": {
+      "screen": [
+        1920,
+        1080
+      ],
+      "cycles": 20,
+      "before_MiB": {
+        "VmHWM": 165.2,
+        "VmRSS": 143.9,
+        "RssAnon": 42.8
+      },
+      "fds_before": 28,
+      "selection": [
+        658,
+        372
+      ],
+      "extra_idle_s": 0.0,
+      "pause_before_copy_s": 0.0,
+      "first_ms": 24.66,
+      "open_MiB": {
+        "VmHWM": 165.2,
+        "VmRSS": 144.1,
+        "RssAnon": 42.8
+      },
+      "first_read_ms": 13.97,
+      "copy_owner_ms": {
+        "median": 5.62,
+        "p95": 7.9,
+        "max": 8.38
+      },
+      "copy_read_ms": {
+        "median": 11.31,
+        "p95": 13.49,
+        "max": 13.82
+      },
+      "visible_ms": {
+        "median": 16.63,
+        "p95": 24.03,
+        "max": 25.82
+      },
+      "close_ms": {
+        "median": 6.56,
+        "p95": 8.96,
+        "max": 9.18
+      },
+      "after_MiB": {
+        "VmHWM": 165.2,
+        "VmRSS": 160.4,
+        "RssAnon": 58.7
+      },
+      "idle_cpu_one_core_pct": 0.0,
+      "idle_MiB": {
+        "VmHWM": 165.2,
+        "VmRSS": 148.5,
+        "RssAnon": 46.7
+      },
+      "fds_idle": 28
+    },
+    "2560x1440": {
+      "screen": [
+        2560,
+        1440
+      ],
+      "cycles": 10,
+      "before_MiB": {
+        "VmHWM": 164.8,
+        "VmRSS": 143.1,
+        "RssAnon": 42.7
+      },
+      "fds_before": 28,
+      "selection": [
+        658,
+        372
+      ],
+      "extra_idle_s": 0.0,
+      "pause_before_copy_s": 0.0,
+      "first_ms": 47.73,
+      "open_MiB": {
+        "VmHWM": 164.8,
+        "VmRSS": 143.4,
+        "RssAnon": 42.7
+      },
+      "first_read_ms": 14.08,
+      "copy_owner_ms": {
+        "median": 9.09,
+        "p95": 13.06,
+        "max": 13.06
+      },
+      "copy_read_ms": {
+        "median": 14.72,
+        "p95": 18.72,
+        "max": 18.72
+      },
+      "visible_ms": {
+        "median": 32.16,
+        "p95": 45.48,
+        "max": 45.48
+      },
+      "close_ms": {
+        "median": 10.02,
+        "p95": 14.21,
+        "max": 14.21
+      },
+      "after_MiB": {
+        "VmHWM": 164.8,
+        "VmRSS": 150.0,
+        "RssAnon": 48.7
+      },
+      "idle_cpu_one_core_pct": 0.0,
+      "idle_MiB": {
+        "VmHWM": 164.8,
+        "VmRSS": 144.6,
+        "RssAnon": 43.1
+      },
+      "fds_idle": 28
+    },
+    "3840x2160": {
+      "screen": [
+        3840,
+        2160
+      ],
+      "cycles": 10,
+      "before_MiB": {
+        "VmHWM": 164.4,
+        "VmRSS": 143.2,
+        "RssAnon": 42.8
+      },
+      "fds_before": 28,
+      "selection": [
+        658,
+        372
+      ],
+      "extra_idle_s": 0.0,
+      "pause_before_copy_s": 0.0,
+      "first_ms": 93.18,
+      "open_MiB": {
+        "VmHWM": 164.4,
+        "VmRSS": 143.4,
+        "RssAnon": 42.8
+      },
+      "first_read_ms": 21.46,
+      "copy_owner_ms": {
+        "median": 9.78,
+        "p95": 19.95,
+        "max": 19.95
+      },
+      "copy_read_ms": {
+        "median": 15.3,
+        "p95": 24.58,
+        "max": 24.58
+      },
+      "visible_ms": {
+        "median": 58.08,
+        "p95": 99.66,
+        "max": 99.66
+      },
+      "close_ms": {
+        "median": 10.8,
+        "p95": 20.75,
+        "max": 20.75
+      },
+      "after_MiB": {
+        "VmHWM": 164.4,
+        "VmRSS": 154.1,
+        "RssAnon": 52.9
+      },
+      "idle_cpu_one_core_pct": 0.0,
+      "idle_MiB": {
+        "VmHWM": 164.4,
+        "VmRSS": 145.5,
+        "RssAnon": 44.2
+      },
+      "fds_idle": 28
+    },
+    "large": {
+      "screen": [
+        1920,
+        1080
+      ],
+      "cycles": 10,
+      "before_MiB": {
+        "VmHWM": 164.3,
+        "VmRSS": 143.1,
+        "RssAnon": 42.7
+      },
+      "fds_before": 28,
+      "selection": [
+        1792,
+        952
+      ],
+      "extra_idle_s": 0.0,
+      "pause_before_copy_s": 0.35,
+      "first_ms": 26.33,
+      "open_MiB": {
+        "VmHWM": 164.3,
+        "VmRSS": 143.3,
+        "RssAnon": 42.7
+      },
+      "first_read_ms": 18.48,
+      "copy_owner_ms": {
+        "median": 10.53,
+        "p95": 16.37,
+        "max": 16.37
+      },
+      "copy_read_ms": {
+        "median": 20.34,
+        "p95": 25.06,
+        "max": 25.06
+      },
+      "visible_ms": {
+        "median": 19.05,
+        "p95": 28.44,
+        "max": 28.44
+      },
+      "close_ms": {
+        "median": 20.35,
+        "p95": 23.64,
+        "max": 23.64
+      },
+      "after_MiB": {
+        "VmHWM": 238.1,
+        "VmRSS": 184.8,
+        "RssAnon": 83.1
+      },
+      "idle_cpu_one_core_pct": 0.0,
+      "idle_MiB": {
+        "VmHWM": 238.1,
+        "VmRSS": 165.1,
+        "RssAnon": 63.5
+      },
+      "fds_idle": 28
+    },
+    "bg": {
+      "screen": [
+        1920,
+        1080
+      ],
+      "cycles": 20,
+      "before_MiB": {
+        "VmHWM": 22.7,
+        "VmRSS": 22.7,
+        "RssAnon": 3.6
+      },
+      "fds_before": 26,
+      "selection": [
+        658,
+        372
+      ],
+      "extra_idle_s": 0.0,
+      "pause_before_copy_s": 0.0,
+      "first_ms": 33.7,
+      "open_MiB": {
+        "VmHWM": 23.4,
+        "VmRSS": 23.4,
+        "RssAnon": 3.6
+      },
+      "first_read_ms": 12.45,
+      "copy_owner_ms": {
+        "median": 6.48,
+        "p95": 10.48,
+        "max": 10.93
+      },
+      "copy_read_ms": {
+        "median": 12.14,
+        "p95": 15.2,
+        "max": 15.76
+      },
+      "visible_ms": {
+        "median": 20.32,
+        "p95": 28.05,
+        "max": 29.16
+      },
+      "close_ms": {
+        "median": 7.38,
+        "p95": 11.32,
+        "max": 11.87
+      },
+      "after_MiB": {
+        "VmHWM": 41.1,
+        "VmRSS": 40.0,
+        "RssAnon": 17.8
+      },
+      "idle_cpu_one_core_pct": 0.0,
+      "idle_MiB": {
+        "VmHWM": 41.1,
+        "VmRSS": 28.2,
+        "RssAnon": 5.8
+      },
+      "fds_idle": 27
+    },
+    "large_repeat": {
+      "screen": [
+        1920,
+        1080
+      ],
+      "cycles": 20,
+      "before_MiB": {
+        "VmHWM": 164.6,
+        "VmRSS": 143.2,
+        "RssAnon": 42.6
+      },
+      "fds_before": 28,
+      "selection": [
+        1792,
+        952
+      ],
+      "extra_idle_s": 0.0,
+      "pause_before_copy_s": 0.35,
+      "first_ms": 23.08,
+      "open_MiB": {
+        "VmHWM": 164.6,
+        "VmRSS": 143.4,
+        "RssAnon": 42.6
+      },
+      "first_read_ms": 20.37,
+      "copy_owner_ms": {
+        "median": 9.44,
+        "p95": 11.96,
+        "max": 12.85
+      },
+      "copy_read_ms": {
+        "median": 17.37,
+        "p95": 20.28,
+        "max": 21.29
+      },
+      "visible_ms": {
+        "median": 14.14,
+        "p95": 21.91,
+        "max": 22.1
+      },
+      "close_ms": {
+        "median": 17.21,
+        "p95": 20.04,
+        "max": 21.55
+      },
+      "after_MiB": {
+        "VmHWM": 237.8,
+        "VmRSS": 184.2,
+        "RssAnon": 82.7
+      },
+      "idle_cpu_one_core_pct": 1.0,
+      "idle_MiB": {
+        "VmHWM": 237.8,
+        "VmRSS": 165.0,
+        "RssAnon": 63.4
+      },
+      "fds_idle": 28
+    },
+    "manual_drag": {
+      "screen": [
+        1920,
+        1080
+      ],
+      "cycles": 20,
+      "before_MiB": {
+        "VmHWM": 165.1,
+        "VmRSS": 143.4,
+        "RssAnon": 42.6
+      },
+      "fds_before": 28,
+      "manual_drag": true,
+      "selection": [
+        1792,
+        952
+      ],
+      "extra_idle_s": 0.0,
+      "pause_before_copy_s": 0.35,
+      "first_ms": 25.18,
+      "open_MiB": {
+        "VmHWM": 165.1,
+        "VmRSS": 143.6,
+        "RssAnon": 42.6
+      },
+      "first_read_ms": 20.35,
+      "copy_owner_ms": {
+        "median": 12.81,
+        "p95": 14.93,
+        "max": 16.65
+      },
+      "copy_read_ms": {
+        "median": 21.63,
+        "p95": 25.89,
+        "max": 26.74
+      },
+      "visible_ms": {
+        "median": 15.61,
+        "p95": 21.06,
+        "max": 21.97
+      },
+      "close_ms": {
+        "median": 19.09,
+        "p95": 23.13,
+        "max": 24.66
+      },
+      "after_MiB": {
+        "VmHWM": 239.6,
+        "VmRSS": 186.1,
+        "RssAnon": 84.4
+      },
+      "idle_cpu_one_core_pct": 0.0,
+      "idle_MiB": {
+        "VmHWM": 239.6,
+        "VmRSS": 165.3,
+        "RssAnon": 63.5
+      },
+      "fds_idle": 28
+    },
+    "gnome_repeat": {
+      "screen": [
+        1920,
+        1080
+      ],
+      "cycles": 30,
+      "before_MiB": {
+        "VmHWM": 161.5,
+        "VmRSS": 140.1,
+        "RssAnon": 41.6
+      },
+      "fds_before": 27,
+      "selection": [
+        658,
+        372
+      ],
+      "extra_idle_s": 0.0,
+      "pause_before_copy_s": 0.0,
+      "first_ms": 89.54,
+      "open_MiB": {
+        "VmHWM": 161.5,
+        "VmRSS": 142.6,
+        "RssAnon": 43.4
+      },
+      "first_read_ms": 10.16,
+      "copy_owner_ms": {
+        "median": 2.4,
+        "p95": 3.32,
+        "max": 4.84
+      },
+      "copy_read_ms": {
+        "median": 8.88,
+        "p95": 11.16,
+        "max": 11.91
+      },
+      "visible_ms": {
+        "median": 50.32,
+        "p95": 62.51,
+        "max": 67.12
+      },
+      "close_ms": {
+        "median": 26.23,
+        "p95": 29.03,
+        "max": 29.54
+      },
+      "after_MiB": {
+        "VmHWM": 161.5,
+        "VmRSS": 151.5,
+        "RssAnon": 52.1
+      },
+      "idle_cpu_one_core_pct": 0.0,
+      "idle_MiB": {
+        "VmHWM": 161.5,
+        "VmRSS": 143.4,
+        "RssAnon": 43.9
+      },
+      "fds_idle": 27
+    },
+    "editor_idle": [
+      {
+        "step": "before",
+        "VmRSS": 143.8,
+        "RssAnon": 42.9,
+        "VmHWM": 165.5
+      },
+      {
+        "step": "1",
+        "VmRSS": 168.0,
+        "RssAnon": 64.6,
+        "VmHWM": 219.1
+      },
+      {
+        "step": "2",
+        "VmRSS": 168.3,
+        "RssAnon": 64.9,
+        "VmHWM": 227.9
+      },
+      {
+        "step": "3",
+        "VmRSS": 168.2,
+        "RssAnon": 64.8,
+        "VmHWM": 228.1
+      },
+      {
+        "step": "4",
+        "VmRSS": 168.7,
+        "RssAnon": 65.3,
+        "VmHWM": 228.2
+      },
+      {
+        "step": "5",
+        "VmRSS": 168.9,
+        "RssAnon": 65.5,
+        "VmHWM": 228.5
+      },
+      {
+        "step": "6",
+        "VmRSS": 168.9,
+        "RssAnon": 65.5,
+        "VmHWM": 228.8
+      },
+      {
+        "step": "idle",
+        "VmRSS": 168.9,
+        "RssAnon": 65.5,
+        "VmHWM": 228.8
+      }
+    ],
+    "stress": {
+      "cycles": 1000,
+      "pins": 500,
+      "seconds": 124.28,
+      "samples": [
+        {
+          "cycle": 0,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 17,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 165.2,
+          "VmRSS_MiB": 143.7,
+          "RssAnon_MiB": 42.9
+        },
+        {
+          "cycle": 20,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 144.7,
+          "RssAnon_MiB": 43.0
+        },
+        {
+          "cycle": 40,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 145.3,
+          "RssAnon_MiB": 43.5
+        },
+        {
+          "cycle": 60,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 145.7,
+          "RssAnon_MiB": 43.9
+        },
+        {
+          "cycle": 80,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 145.7,
+          "RssAnon_MiB": 43.9
+        },
+        {
+          "cycle": 100,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 145.8,
+          "RssAnon_MiB": 44.0
+        },
+        {
+          "cycle": 120,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.4,
+          "RssAnon_MiB": 44.6
+        },
+        {
+          "cycle": 140,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.3,
+          "RssAnon_MiB": 44.5
+        },
+        {
+          "cycle": 160,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.2,
+          "RssAnon_MiB": 44.4
+        },
+        {
+          "cycle": 180,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.2,
+          "RssAnon_MiB": 44.5
+        },
+        {
+          "cycle": 200,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.6,
+          "RssAnon_MiB": 44.8
+        },
+        {
+          "cycle": 220,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.4,
+          "RssAnon_MiB": 44.6
+        },
+        {
+          "cycle": 240,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.3,
+          "RssAnon_MiB": 44.6
+        },
+        {
+          "cycle": 260,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.2,
+          "RssAnon_MiB": 44.5
+        },
+        {
+          "cycle": 280,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.6,
+          "RssAnon_MiB": 44.8
+        },
+        {
+          "cycle": 300,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.4,
+          "RssAnon_MiB": 44.6
+        },
+        {
+          "cycle": 320,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.3,
+          "RssAnon_MiB": 44.6
+        },
+        {
+          "cycle": 340,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.2,
+          "RssAnon_MiB": 44.4
+        },
+        {
+          "cycle": 360,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.4,
+          "RssAnon_MiB": 44.7
+        },
+        {
+          "cycle": 380,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.5,
+          "RssAnon_MiB": 44.8
+        },
+        {
+          "cycle": 400,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.5,
+          "RssAnon_MiB": 44.7
+        },
+        {
+          "cycle": 420,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.4,
+          "RssAnon_MiB": 44.6
+        },
+        {
+          "cycle": 440,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.3,
+          "RssAnon_MiB": 44.6
+        },
+        {
+          "cycle": 460,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.4,
+          "RssAnon_MiB": 44.7
+        },
+        {
+          "cycle": 480,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.4,
+          "RssAnon_MiB": 44.6
+        },
+        {
+          "cycle": 500,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.7,
+          "RssAnon_MiB": 44.9
+        },
+        {
+          "cycle": 520,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.7,
+          "RssAnon_MiB": 45.0
+        },
+        {
+          "cycle": 540,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.5,
+          "RssAnon_MiB": 44.7
+        },
+        {
+          "cycle": 560,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.6,
+          "RssAnon_MiB": 44.9
+        },
+        {
+          "cycle": 580,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.6,
+          "RssAnon_MiB": 44.9
+        },
+        {
+          "cycle": 600,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.8,
+          "RssAnon_MiB": 45.0
+        },
+        {
+          "cycle": 620,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.8,
+          "RssAnon_MiB": 45.0
+        },
+        {
+          "cycle": 640,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.6,
+          "RssAnon_MiB": 44.9
+        },
+        {
+          "cycle": 660,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.5,
+          "RssAnon_MiB": 44.8
+        },
+        {
+          "cycle": 680,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.7,
+          "RssAnon_MiB": 44.9
+        },
+        {
+          "cycle": 700,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.7,
+          "RssAnon_MiB": 45.0
+        },
+        {
+          "cycle": 720,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.5,
+          "RssAnon_MiB": 44.7
+        },
+        {
+          "cycle": 740,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.8,
+          "RssAnon_MiB": 45.1
+        },
+        {
+          "cycle": 760,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.6,
+          "RssAnon_MiB": 44.8
+        },
+        {
+          "cycle": 780,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.6,
+          "RssAnon_MiB": 44.9
+        },
+        {
+          "cycle": 800,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.5,
+          "RssAnon_MiB": 44.7
+        },
+        {
+          "cycle": 820,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.6,
+          "RssAnon_MiB": 44.9
+        },
+        {
+          "cycle": 840,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.8,
+          "RssAnon_MiB": 45.0
+        },
+        {
+          "cycle": 860,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.6,
+          "RssAnon_MiB": 44.8
+        },
+        {
+          "cycle": 880,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.5,
+          "RssAnon_MiB": 44.7
+        },
+        {
+          "cycle": 900,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.8,
+          "RssAnon_MiB": 45.0
+        },
+        {
+          "cycle": 920,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.7,
+          "RssAnon_MiB": 44.9
+        },
+        {
+          "cycle": 940,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.6,
+          "RssAnon_MiB": 44.8
+        },
+        {
+          "cycle": 960,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.5,
+          "RssAnon_MiB": 44.8
+        },
+        {
+          "cycle": 980,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.2,
+          "RssAnon_MiB": 44.4
+        },
+        {
+          "cycle": 1000,
+          "fds": 28,
+          "x_clients": 5,
+          "x_resources": 18,
+          "x_pixmap_bytes": 0,
+          "x_types": {
+            "WINDOW": 4,
+            "CURSOR": 1,
+            "XkbClient": 1,
+            "PASSIVE GRAB": 12
+          },
+          "VmHWM_MiB": 167.2,
+          "VmRSS_MiB": 146.4,
+          "RssAnon_MiB": 44.7
+        }
+      ]
+    }
+  }
+}

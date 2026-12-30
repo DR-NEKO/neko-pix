@@ -290,6 +290,18 @@ mod tests {
     }
 }
 
+/// Starting in the extreme corner of the whole desktop is a common
+/// way to start a fresh capture. All actual window corners stay resizable.
+pub fn candidate_edge(r: Rect, p: Pos, area: Rect, gap: i32) -> Option<usize> {
+    if r == area
+        && (p.0 == area.x || p.0 == area.x + area.w - 1)
+        && (p.1 == area.y || p.1 == area.y + area.h - 1)
+    {
+        return None;
+    }
+    handle(r, p, gap)
+}
+
 /// Hit-test an entire edge. Use the nearest side on narrow selections, so
 /// crossing through the opposite edge doesn't leave a dead resize handle.
 pub fn handle(r: Rect, p: Pos, gap: i32) -> Option<usize> {
@@ -429,6 +441,25 @@ mod precision {
         w: 1280,
         h: 800,
     };
+    #[test]
+    fn unconfirmed_candidate_edges_have_no_gaps() {
+        let r = Rect::new(80, 70, 200, 100);
+        for x in 80..=280 {
+            assert!(candidate_edge(r, (x, 70), SCREEN, 6).is_some());
+            assert!(candidate_edge(r, (x, 170), SCREEN, 6).is_some());
+        }
+        for y in 70..=170 {
+            assert!(candidate_edge(r, (80, y), SCREEN, 6).is_some());
+            assert!(candidate_edge(r, (280, y), SCREEN, 6).is_some());
+        }
+        assert_eq!(candidate_edge(r, (280, 170), SCREEN, 6), Some(4));
+        assert_eq!(candidate_edge(r, (284, 111), SCREEN, 6), Some(3));
+        assert_eq!(candidate_edge(r, (286, 125), SCREEN, 6), Some(3));
+        assert_eq!(candidate_edge(r, (287, 124), SCREEN, 6), None);
+        assert_eq!(candidate_edge(r, (107, 80), SCREEN, 6), None);
+        assert_eq!(candidate_edge(SCREEN, (0, 0), SCREEN, 6), None);
+        assert_eq!(candidate_edge(SCREEN, (85, 0), SCREEN, 6), Some(1));
+    }
     #[test]
     fn hits_between_handles_without_stealing_interior() {
         let r = Rect::new(31, 47, 600, 200);

@@ -77,6 +77,21 @@ impl Editor {
             (p.0 - x).abs() <= d && (p.1 - y).abs() <= d
         })
     }
+    fn edge_gap(&self) -> i32 {
+        // The resize band survives hidden handles. Large visible handles
+        // also need their outside half to remain clickable on HiDPI.
+        ((f32::from(self.handle_size) * 0.5).max(6.) / self.scale).ceil() as i32
+    }
+    pub(super) fn candidate_handle(&self) -> Option<usize> {
+        if self.selected.is_some()
+            || self.drag.is_some()
+            || !self.resizable()
+            || self.picker.is_some()
+        {
+            return None;
+        }
+        selection::candidate_edge(self.candidate(), self.pointer, self.area(), self.edge_gap())
+    }
     fn area_handle(&self, p: Pos) -> Option<usize> {
         if !self.resizable() {
             return None;
@@ -84,7 +99,7 @@ impl Editor {
         let r = self.selected?;
         // Shrink the inner hit zone when drawing right up to an edge.
         let gap = if self.tool == Tool::Move || !r.contains(p) {
-            self.tolerance() + 1
+            self.edge_gap()
         } else {
             1
         };
@@ -168,7 +183,9 @@ impl Editor {
             };
         }
         let Some(r) = self.selected else {
-            return CursorStyle::Crosshair;
+            return self
+                .candidate_handle()
+                .map_or(CursorStyle::Crosshair, resize);
         };
         let p = self.pointer;
         if self.picked.is_some() && self.object_handle((p.0 - r.x, p.1 - r.y)).is_some() {
@@ -201,13 +218,20 @@ impl Editor {
         self.notice.clear();
         self.hover.clear();
         let p = self.view(win).to_source(e.position);
-        self.pointer = p;
+        self.update_candidate_pointer(p);
         if let Some(ink) = self.picker {
             self.sample_ink(ink, cx);
             return;
         }
         self.before_drag = self.selected;
         self.pan = None;
+        if let Some(i) = self.candidate_handle() {
+            let r = self.candidate();
+            self.change_rect(r);
+            self.drag = Some(self.sizing(i, r));
+            cx.notify();
+            return;
+        }
         if let Some(r) = self.selected {
             let local = (p.0 - r.x, p.1 - r.y);
             if self.marks.drawing_polyline() {
@@ -309,6 +333,17 @@ impl Editor {
         cx.notify();
     }
 
+    fn update_candidate_pointer(&mut self, p: Pos) {
+        if self.selected.is_none() && self.drag.is_none() {
+            let old = self.candidate();
+            // Hold the window just across its border. Otherwise the
+            // exclusive right/bottom pixel would switch windows on press.
+            self.edge_candidate = (!old.contains(p)
+                && selection::handle(old, p, self.edge_gap()).is_some())
+            .then_some(old);
+        }
+        self.pointer = p;
+    }
     pub(super) fn track(&mut self, e: &MouseMoveEvent, win: &mut Window, cx: &mut Context<Self>) {
         let old = self.cursor();
         if self.preview.is_some() && self.pointer != self.view(win).to_source(e.position) {
@@ -317,7 +352,7 @@ impl Editor {
         }
         let was_magnified = self.magnify;
         let previous = self.selected.is_none().then(|| self.candidate());
-        self.pointer = self.view(win).to_source(e.position);
+        self.update_candidate_pointer(self.view(win).to_source(e.position));
         self.magnify = self.picker.is_some() || e.modifiers.alt;
         if self.selected.is_none() {
             self.targets.moved(self.pointer);
@@ -470,7 +505,10 @@ impl Editor {
             cx.notify();
         }
     }
-    pub(super) fn scroll(&mut self, e: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn scroll(&mut self, e: &ScrollEvent, win: &mut Window, cx: &mut Context<Self>) {
+        if !self.load_desktop(win, cx) {
+            return;
+        }
         self.interactive = true;
         let dy = f32::from(e.delta.pixel_delta(px(18.)).y);
         if dy.abs() < 0.1 || self.drag.is_some() || self.panel.is_some() || self.entry.is_some() {
@@ -480,6 +518,7 @@ impl Editor {
         if self.magnify || e.modifiers.alt {
             self.format = self.format.step(step);
         } else if self.selected.is_none() {
+            self.edge_candidate = None;
             self.targets
                 .inspect(self.pointer, &self.base, &cx.global::<Core>().desktop, step)
         } else if self.active_tool() != Tool::Move {
@@ -538,6 +577,25 @@ impl Editor {
         self.hidden = false;
     }
     pub(super) fn act(&mut self, name: &str, win: &mut Window, cx: &mut Context<Self>) {
+        if let Some((_, rect)) = &self.partial
+            && self.selected.is_none()
+            && self.candidate() == *rect
+            && matches!(name, "copy" | "pin" | "pin-copy")
+            && self.spec.plan.is_none()
+            && !self.spec.joining
+            && !cx.global::<Prefs>().autosave
+            && self.recording.is_none()
+        {
+            let image = self.base.clone();
+            if let Err(e) = self.deliver(name, *rect, Some(image), win, cx) {
+                self.notice = e.to_string();
+                cx.notify();
+            }
+            return;
+        }
+        if name != "close" && !self.load_desktop(win, cx) {
+            return;
+        }
         self.commit_text(win, cx);
         if self.entry.is_some() {
             return;
@@ -1192,6 +1250,10 @@ impl Editor {
                 return;
             }
             "tab" if self.selected.is_none() => {
+                if !self.load_desktop(win, cx) {
+                    return;
+                }
+                self.edge_candidate = None;
                 self.targets.cycle.clear();
                 self.targets.scope = self.targets.scope.next();
                 if self.targets.scope == Scope::Content {
@@ -1207,7 +1269,9 @@ impl Editor {
                 return;
             }
             "i" if alt => {
-                self.sample_ink(Ink::Primary, cx);
+                if self.load_desktop(win, cx) {
+                    self.sample_ink(Ink::Primary, cx);
+                }
                 return;
             }
             "left" | "right" | "up" | "down" => {
@@ -1220,6 +1284,7 @@ impl Editor {
                 };
                 if alt || self.magnify || self.selected.is_none() {
                     let area = self.area();
+                    self.edge_candidate = None;
                     self.pointer = (
                         (self.pointer.0 + d.0).clamp(0, area.w - 1),
                         (self.pointer.1 + d.1).clamp(0, area.h - 1),

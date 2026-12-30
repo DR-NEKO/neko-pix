@@ -205,7 +205,7 @@ if os.getenv("suite")=="ocr":
 column = 0
 first = 0
 draw(first)
-if os.getenv("suite") in ("guard","windows"):
+if os.getenv("suite") in ("guard","windows","candidate-edge"):
     # A visible, unmanaged popup, with unchanged focus and pointer child.
     # OverrideRedirect's native offset in LP64 XSetWindowAttributes.
     class Attributes(c.Structure):

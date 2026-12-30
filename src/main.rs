@@ -687,12 +687,29 @@ fn primary(cmd: &Command) -> Result<Option<UnixDatagram>> {
 #[cfg(target_env = "gnu")]
 fn reclaim_after_idle(cx: &mut App) {
     let pause = cx.background_executor().timer(Duration::from_millis(480));
-    let task = cx.background_executor().spawn(async move {
+    let task = cx.spawn(async move |cx| {
         pause.await;
-        // SAFETY: glibc only releases free allocator pages and is thread-safe.
-        unsafe {
-            libc::malloc_trim(0);
+        while let Some(job) = cx.update(|cx| {
+            if cx.windows().is_empty() {
+                cx.global::<history::History>().compact_candidate()
+            } else {
+                None
+            }
+        }) {
+            let (image, bytes) = cx
+                .background_executor()
+                .spawn(async move { job.run() })
+                .await;
+            cx.update(|cx| cx.global_mut::<history::History>().compact(&image, bytes));
         }
+        cx.background_executor()
+            .spawn(async move {
+                // SAFETY: glibc only releases free allocator pages and is thread-safe.
+                unsafe {
+                    libc::malloc_trim(0);
+                }
+            })
+            .await;
     });
     cx.global_mut::<Core>().release_pages = Some(task);
 }

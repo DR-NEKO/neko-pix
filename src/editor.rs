@@ -91,6 +91,9 @@ pub struct Editor {
     meta: Meta,
     texture: std::cell::OnceCell<Arc<RenderImage>>,
     preview: Option<std::rc::Rc<gpui_platform_linux::PopupFrame>>,
+    // During native presentation base can contain just the hovered window.
+    // All interactive editing uses the original, full frozen pixmap.
+    partial: Option<(Frozen, Rect)>,
     interactive: bool,
     marked: Option<Arc<RenderImage>>,
     patch: Option<(Rect, Arc<RenderImage>)>,
@@ -119,6 +122,8 @@ pub struct Editor {
     picker: Option<Ink>,
     scale: f32,
     selected: Option<Rect>,
+    edge_candidate: Option<Rect>,
+    handle_size: u8,
     pointer: Pos,
     drag: Option<Drag>,
     // Pointer and selection at the start of a temporary Space-drag.
@@ -335,6 +340,8 @@ fn launch(
     };
     let mut opts = options(at(0., 0., w as f32, h as f32), true);
     // Never present the unmarked base of an edited or masked document.
+    let candidate = targets.current(pointer, area);
+    let mut read_area = area;
     let initial = if owner.is_none()
         && selected.is_none()
         && cut.is_none()
@@ -344,12 +351,21 @@ fn launch(
         && w.max(h) <= 8192
         && std::env::var_os("NEKOPIX_NO_PREVIEW").is_none()
     {
+        // Never pay for two whole-desktop readbacks on large windows.
+        if matches!(source, Source::Snapshot(_))
+            && candidate.valid()
+            && i64::from(candidate.w) * i64::from(candidate.h) * 3
+                <= i64::from(area.w) * i64::from(area.h)
+        {
+            read_area = candidate;
+        }
         opts.app_id = Some(crate::xdesktop::first_frame::ID.into());
         Some(crate::xdesktop::first_frame::prepare(
             preview.clone(),
-            targets.current(pointer, area),
+            candidate,
             prefs.accent,
             prefs.dim,
+            read_area,
             cx.background_executor().clone(),
         ))
     } else {
@@ -357,13 +373,19 @@ fn launch(
     };
     let ticket = initial.clone();
     let win = cx.open_window(opts, move |win, cx| {
+        let mut partial = None;
         let (doc, texture) = match (source, preview) {
             (Source::Ready(doc), Preview::Texture(tex)) => (*doc, tex.into()),
-            (Source::Snapshot(frame), _) => {
+            (Source::Snapshot(mut frame), _) => {
                 // Read only the original pixmap, even if the desktop changed
                 // during window creation. Never sample our own window.
-                let image = match frame.pixels() {
-                    Ok(img) => img,
+                let image = match frame.pixels(read_area) {
+                    Ok(img) => {
+                        if read_area != area {
+                            partial = Some((frame, read_area));
+                        }
+                        img
+                    }
                     Err(err) => {
                         win.remove_window();
                         cx.defer(move |cx| crate::report(format!("读取桌面失败  {err}"), cx));
@@ -429,6 +451,7 @@ fn launch(
             }
             Editor {
                 preview,
+                partial,
                 interactive: false,
                 returning: false,
                 focus,
@@ -462,6 +485,8 @@ fn launch(
                 template: prefs.color_template,
                 owner,
                 selected,
+                edge_candidate: None,
+                handle_size: prefs.handles,
                 marked: None,
                 patch: None,
                 drag: None,
@@ -498,13 +523,26 @@ fn launch(
     .detach()
 }
 impl Editor {
+    fn load_desktop(&mut self, win: &mut Window, cx: &mut Context<Self>) -> bool {
+        if let Some((mut frame, _)) = self.partial.take() {
+            match frame.pixels(frame.area()) {
+                Ok(img) => self.base = Arc::new(img),
+                Err(err) => {
+                    win.remove_window();
+                    cx.defer(move |cx| crate::report(format!("读取桌面失败  {err}"), cx));
+                    return false;
+                }
+            }
+        }
+        true
+    }
     fn base_texture(&self) -> Arc<RenderImage> {
         self.texture.get_or_init(|| texture_ref(&self.base)).clone()
     }
     fn view(&self, win: &Window) -> View {
         let sz = win.viewport_size();
         let (w, h) = (f32::from(sz.width), f32::from(sz.height));
-        let (iw, ih) = (self.base.width() as f32, self.base.height() as f32);
+        let (iw, ih) = (self.area().w as f32, self.area().h as f32);
         let scale = if self.owner.is_some() {
             ((w - 70.) / iw).min((h - 210.) / ih).clamp(0.01, 1.)
         } else {
@@ -524,10 +562,13 @@ impl Editor {
         }
     }
     fn area(&self) -> Rect {
-        Rect::of(&self.base)
+        self.partial
+            .as_ref()
+            .map_or_else(|| Rect::of(&self.base), |(frame, _)| frame.area())
     }
     fn candidate(&self) -> Rect {
-        self.targets.current(self.pointer, self.area())
+        self.edge_candidate
+            .unwrap_or_else(|| self.targets.current(self.pointer, self.area()))
     }
     fn resizable(&self) -> bool {
         self.cut.is_none() && (self.owner.is_none() || self.crop)
@@ -634,6 +675,7 @@ impl Editor {
             if let Some(old) = self.selected {
                 self.marks.translate((old.x - r.x, old.y - r.y));
             }
+            self.edge_candidate = None;
             self.selected = Some(r);
             self.dirty = true;
         }
