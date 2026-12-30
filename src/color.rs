@@ -28,6 +28,43 @@ pub const FORMATS: [Format; 10] = [
     Format::Point,
     Format::Custom,
 ];
+/// Keep the flat JSON keys used by 0.9.11. Only older files with no
+/// groups need their standalone format converted to a first slot.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(from = "StoredGroups")]
+pub struct Groups {
+    #[serde(rename = "color_pairs")]
+    pub pairs: Vec<[Format; 2]>,
+    #[serde(rename = "active_color_pair")]
+    pub active: usize,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct StoredGroups {
+    color_pairs: Option<Vec<[Format; 2]>>,
+    active_color_pair: usize,
+    color_format: Option<Format>,
+}
+
+impl From<StoredGroups> for Groups {
+    fn from(stored: StoredGroups) -> Self {
+        let pairs = stored.color_pairs.unwrap_or_else(|| {
+            let first = stored.color_format.unwrap_or(DEFAULT_PAIR[0]);
+            vec![[first, first.quick_toggle(DEFAULT_PAIR)]]
+        });
+        Self {
+            pairs,
+            active: stored.active_color_pair,
+        }
+    }
+}
+impl Default for Groups {
+    fn default() -> Self {
+        StoredGroups::default().into()
+    }
+}
+
 impl Format {
     /// A Shift tap is a two-way shortcut. Tab and the wheel still walk all formats.
     pub fn quick_toggle(self, [first, second]: [Self; 2]) -> Self {

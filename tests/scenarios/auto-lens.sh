@@ -55,9 +55,9 @@ echo 'OK  Shift chord, normal drag, toolbar picker, Shift then C and retained se
 pref=$(window_id '^偏好设置 · NekoPix$')
 sleep .7
 xdotool mousemove --window "$pref" 72 288 click 1 sleep .3
-xdotool mousemove --window "$pref" 530 375 click --repeat 18 --delay 70 5 sleep .4 click 4 sleep .4
+xdotool mousemove --window "$pref" 530 375 click --repeat 18 --delay 70 5 sleep .4 click --repeat 4 --delay 80 4 sleep .4
 import -window "$pref" "$results/options.png"
-xdotool mousemove --window "$pref" 686 96 click 1 sleep .3
+xdotool mousemove --window "$pref" 686 408 click 1 sleep .3
 press ctrl+s .7
 grep -q '"auto_lens": false' "$XDG_CONFIG_HOME/neko-pix/options.json"
 sample

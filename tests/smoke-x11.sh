@@ -73,6 +73,11 @@ if [[ $suite == sound* ]];then
 fi
 if [[ $suite == ime* || $suite == gnome-ime* ]]; then source tests/ime-start.sh; fi
 case "$suite" in
+    gnomearm-pair|gnome-pair-upgrade)
+        mkdir -p "$XDG_CONFIG_HOME/neko-pix"
+        # 0.9.11 saved a separate initial format even when another group was active.
+        echo '{"color_format":"Hex","color_pairs":[["Hex","Rgb"],["Hsl","Hsv"]],"active_color_pair":1}' >"$XDG_CONFIG_HOME/neko-pix/options.json"
+        ;;
     gnome-pin-upgrade)
         mkdir -p "$XDG_CONFIG_HOME/neko-pix"
         echo '{"pin_menu_compact":false,"pin_shadow":false,"pin_shadow_size":12,"pin_shadow_opacity":45}' >"$XDG_CONFIG_HOME/neko-pix/options.json"

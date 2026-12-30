@@ -516,7 +516,7 @@ fn launch(
                 picker: spec.pick_color.then_some(Picker::Clipboard),
                 nudge_origin: None,
                 scale: 1.,
-                format: prefs.color_format,
+                format: prefs.color_pair()[0],
                 template: prefs.color_template,
                 owner,
                 selected,

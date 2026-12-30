@@ -25,7 +25,7 @@ neko-pix capture --last
 
 ## 屏幕取色
 
-用 `neko-pix pick-color` 直接启动[取色器](0.9.11-屏幕取色.md)。可将此命令绑定到 GNOME 自定义快捷键。轻按 Shift 在当前组的两项间切换，滚轮或 Tab 浏览全部格式，左键复制到剪贴板，右键取消。
+用 `neko-pix pick-color` 直接启动[取色器](color-picker.md)。可将此命令绑定到 GNOME 自定义快捷键。默认使用当前组的第一项，轻按 Shift 在两项间切换，滚轮或 Tab 浏览全部格式，左键复制到剪贴板，右键取消。
 
 ## 贴图与文件
 

@@ -478,8 +478,8 @@ impl Preferences {
     }
     fn color_pairs(&self, cx: &Context<Self>) -> Div {
         use crate::color::{DEFAULT_PAIR, FORMATS};
-        let index = self.draft.active_color_pair;
-        let count = self.draft.color_pairs.len();
+        let index = self.draft.colors.active;
+        let count = self.draft.colors.pairs.len();
         let pair = self.draft.color_pair();
         let groups = row()
             .gap(px(6.))
@@ -488,7 +488,7 @@ impl Preferences {
                     .when(count == 1, |d| d.opacity(0.4).cursor_default())
                     .when(count > 1, |d| {
                         d.on_click(cx.listener(move |s, _, _, cx| {
-                            s.draft.active_color_pair = (index + count - 1) % count;
+                            s.draft.colors.active = (index + count - 1) % count;
                             cx.notify()
                         }))
                     }),
@@ -499,7 +499,7 @@ impl Preferences {
                     .when(count == 1, |d| d.opacity(0.4).cursor_default())
                     .when(count > 1, |d| {
                         d.on_click(cx.listener(move |s, _, _, cx| {
-                            s.draft.active_color_pair = (index + 1) % count;
+                            s.draft.colors.active = (index + 1) % count;
                             cx.notify()
                         }))
                     }),
@@ -507,8 +507,8 @@ impl Preferences {
             .child(spacer())
             .child(
                 chip("pair-add", "plus", "新建组", false).on_click(cx.listener(|s, _, _, cx| {
-                    s.draft.active_color_pair = s.draft.color_pairs.len();
-                    s.draft.color_pairs.push(DEFAULT_PAIR);
+                    s.draft.colors.active = s.draft.colors.pairs.len();
+                    s.draft.colors.pairs.push(DEFAULT_PAIR);
                     s.color_slot = 0;
                     cx.notify()
                 })),
@@ -518,8 +518,8 @@ impl Preferences {
                     .when(count == 1, |d| d.opacity(0.4).cursor_default())
                     .when(count > 1, |d| {
                         d.on_click(cx.listener(move |s, _, _, cx| {
-                            s.draft.color_pairs.remove(index);
-                            s.draft.active_color_pair = index.min(count - 2);
+                            s.draft.colors.pairs.remove(index);
+                            s.draft.colors.active = index.min(count - 2);
                             cx.notify()
                         }))
                     }),
@@ -528,6 +528,15 @@ impl Preferences {
         let template = self.fields.text(8, cx);
         let mut slots = row().w_full().gap(px(8.));
         for (i, f) in pair.into_iter().enumerate() {
+            if i == 1 {
+                slots = slots.child(chip("pair-swap", "swap", "对调", false).on_click(
+                    cx.listener(|s, _, _, cx| {
+                        let groups = &mut s.draft.colors;
+                        groups.pairs[groups.active].swap(0, 1);
+                        cx.notify()
+                    }),
+                ));
+            }
             let active = self.color_slot == i;
             slots = slots.child(
                 div()
@@ -542,7 +551,7 @@ impl Preferences {
                     .cursor_pointer()
                     .child(div().font_weight(FontWeight::SEMIBOLD).child(format!(
                         "{}　{}",
-                        i + 1,
+                        if i == 0 { "默认" } else { "Shift" },
                         f.name()
                     )))
                     .child(
@@ -570,7 +579,7 @@ impl Preferences {
                     .flex_1()
                     .min_w_0()
                     .on_click(cx.listener(move |s, _, _, cx| {
-                        let pair = &mut s.draft.color_pairs[s.draft.active_color_pair];
+                        let pair = &mut s.draft.colors.pairs[s.draft.colors.active];
                         if pair[1 - s.color_slot] == f {
                             pair.swap(0, 1);
                         } else {
@@ -587,69 +596,33 @@ impl Preferences {
             .child(slots)
             .child(formats)
             .child(muted(
-                "点选上方一项，再选格式。选中另一项的格式可对调顺序。应用后使用当前组。",
+                "点选卡片后选择格式。每次取色从左侧开始，轻按 Shift 切换。",
             ))
     }
     fn color_picker(&self, cx: &Context<Self>) -> Div {
-        use crate::color::{FORMATS, Format};
-        let current = self.draft.color_format;
+        use crate::color::Format;
+        let pair = self.draft.color_pair();
         let key = Scope::Editor.binding("color", "c", &self.draft.shortcuts);
-        let [a, b] = self.draft.color_pair().map(Format::name);
         let hint = if key.is_empty() {
-            format!("轻按 Shift 切换 {a} 和 {b}。可在快捷键设置中绑定「复制色值」。")
+            "可在快捷键设置中绑定「复制色值」。关闭后可按住 Alt 查看。".to_owned()
         } else {
             format!(
-                "轻按 Shift 切换 {a} 和 {b}，按 {} 复制色值。关闭后可按住 Alt 查看。",
+                "按 {} 复制色值。关闭自动显示后，可按住 Alt 临时查看。",
                 home::readable(&key)
             )
         };
-        let mut formats = div().flex().flex_col().gap(px(3.));
-        for group in FORMATS.chunks(5) {
-            let mut line = row().w_full().gap(px(4.));
-            for &f in group {
-                line = line.child(
-                    chip(f.name(), "", f.name(), current == f)
-                        .flex_1()
-                        .on_click(cx.listener(move |s, _, _, cx| {
-                            s.draft.color_format = f;
-                            cx.notify();
-                        })),
-                );
-            }
-            formats = formats.child(line);
-        }
-        let [_, r, g, b] = self.draft.accent.to_be_bytes();
         let template = self.fields.text(8, cx);
-        let example = current.value([r, g, b], (320, 180), &template);
-        let preview = row()
-            .w_full()
-            .gap(px(9.))
-            .p(px(9.))
-            .rounded(px(7.))
-            .bg(tone(HOVER))
-            .child(muted("复制预览"))
-            .child(
-                div()
-                    .flex_none()
-                    .size(px(16.))
-                    .rounded(px(4.))
-                    .bg(rgb(self.draft.accent)),
-            )
-            .child(div().flex_1().min_w_0().truncate().child(example));
-        section("取色器 · 初始格式")
+        section("取色放大镜")
             .child(toggle!(cx, self, auto_lens, "截图时自动显示放大镜和色值"))
             .child(muted(hint))
-            .child(formats)
-            .child(preview)
-            .when(current == Format::Rgba, |d| {
+            .when(pair.contains(&Format::Rgba), |d| {
                 d.child(muted("屏幕像素已合成，透明通道固定为 1。"))
             })
-            .when(current == Format::Cmyk, |d| {
+            .when(pair.contains(&Format::Cmyk), |d| {
                 d.child(muted("CMYK 为近似值，未使用印刷色彩配置。"))
             })
             .when(
-                current == Format::Custom
-                    || self.draft.color_pair().contains(&Format::Custom)
+                pair.contains(&Format::Custom)
                     || template.trim().is_empty()
                     || template.len() > 180,
                 |d| {

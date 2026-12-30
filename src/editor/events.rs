@@ -687,6 +687,7 @@ impl Editor {
         self.notice.clear();
         if name == "pick-color" && self.recording.is_none() {
             self.close_panel(win, cx);
+            self.format = cx.global::<Prefs>().color_pair()[0];
             self.picker = Some(Picker::Clipboard);
             self.nudge_origin = None;
             self.pointer = self.view(win).to_source(win.mouse_position());

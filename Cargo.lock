@@ -3219,7 +3219,7 @@ dependencies = [
 
 [[package]]
 name = "neko-pix"
-version = "0.9.11"
+version = "0.9.12"
 dependencies = [
  "ab_glyph",
  "anyhow",

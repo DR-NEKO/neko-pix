@@ -81,9 +81,8 @@ pub struct Prefs {
     pub ocr_lang: crate::ocr::Language,
     pub quick_format: crate::ocr::format::Format,
     pub auto_lens: bool,
-    pub color_format: color::Format,
-    pub color_pairs: Vec<[color::Format; 2]>,
-    pub active_color_pair: usize,
+    #[serde(flatten)]
+    pub colors: color::Groups,
     pub color_template: String,
     pub double_click: Gesture,
     pub middle: Gesture,
@@ -131,9 +130,7 @@ impl Default for Prefs {
             ocr_lang: Default::default(),
             quick_format: Default::default(),
             auto_lens: true,
-            color_format: color::Format::Hex,
-            color_pairs: vec![color::DEFAULT_PAIR],
-            active_color_pair: 0,
+            colors: Default::default(),
             color_template: "0x{hex}".into(),
             double_click: Gesture::Copy,
             middle: Gesture::Pin,
@@ -164,7 +161,7 @@ impl Default for Prefs {
 impl Global for Prefs {}
 impl Prefs {
     pub fn color_pair(&self) -> [color::Format; 2] {
-        self.color_pairs[self.active_color_pair]
+        self.colors.pairs[self.colors.active]
     }
     pub fn label<'a>(&'a self, scope: &str, id: &str, fallback: &'a str) -> &'a str {
         if self.labels.is_empty() {
@@ -238,8 +235,8 @@ impl Prefs {
             "贴图外阴影颜色、大小或不透明度无效"
         );
         ensure!(
-            self.active_color_pair < self.color_pairs.len()
-                && self.color_pairs.iter().all(|[a, b]| a != b),
+            self.colors.active < self.colors.pairs.len()
+                && self.colors.pairs.iter().all(|[a, b]| a != b),
             "请选择有效的取色切换组，每组须包含两种不同格式"
         );
         ensure!(
@@ -387,6 +384,38 @@ mod tests {
         assert_eq!(loaded.checked().unwrap(), prefs);
     }
     #[test]
+    fn color_group_order_overrides_the_legacy_default() {
+        use crate::color::Format::*;
+        for (json, pair) in [
+            (
+                r#"{"color_format":"Hex","color_pairs":[["Hex","Rgb"],["Hsl","Hsv"]],"active_color_pair":1}"#,
+                [Hsl, Hsv],
+            ),
+            (
+                r#"{"color_format":"Custom","color_pairs":[["Hex","Rgb"]]}"#,
+                [Hex, Rgb],
+            ),
+            (r#"{"color_format":"Custom"}"#, [Custom, Hex]),
+            (r#"{"color_format":"Rgb"}"#, [Rgb, Hex]),
+            (r#"{"color_format":"Hex"}"#, [Hex, Rgb]),
+        ] {
+            let prefs = serde_json::from_str::<Prefs>(json)
+                .unwrap()
+                .checked()
+                .unwrap();
+            assert_eq!(prefs.color_pair(), pair);
+            let saved = serde_json::to_string(&prefs).unwrap();
+            assert!(!saved.contains("color_format"));
+            assert_eq!(
+                serde_json::from_str::<Prefs>(&saved)
+                    .unwrap()
+                    .checked()
+                    .unwrap(),
+                prefs
+            );
+        }
+    }
+    #[test]
     fn color_pairs_require_two_distinct_formats_and_an_active_group() {
         use crate::color::Format::*;
         let mut p = serde_json::from_str::<Prefs>("{}")
@@ -394,26 +423,26 @@ mod tests {
             .checked()
             .unwrap();
         assert_eq!(p.color_pair(), [Hex, Rgb]);
-        p.color_pairs.push([Hsl, Custom]);
-        p.active_color_pair = 1;
+        p.colors.pairs.push([Hsl, Custom]);
+        p.colors.active = 1;
         let saved = serde_json::to_string(&p).unwrap();
         let loaded = serde_json::from_str::<Prefs>(&saved)
             .unwrap()
             .checked()
             .unwrap();
         assert_eq!(loaded.color_pair(), [Hsl, Custom]);
-        assert_eq!(loaded.color_format, Hex);
+        assert!(!saved.contains("color_format"));
         for groups in [r#"[["Hex"]]"#, r#"[["Hex","Rgb","Hsl"]]"#] {
             assert!(
                 serde_json::from_str::<Prefs>(&format!(r#"{{"color_pairs":{groups}}}"#)).is_err()
             );
         }
-        p.color_pairs.pop();
+        p.colors.pairs.pop();
         assert!(p.clone().checked().is_err());
-        p.active_color_pair = 0;
-        p.color_pairs[0] = [Hex, Hex];
+        p.colors.active = 0;
+        p.colors.pairs[0] = [Hex, Hex];
         assert!(p.clone().checked().is_err());
-        p.color_pairs.clear();
+        p.colors.pairs.clear();
         assert!(p.checked().is_err());
     }
     #[test]
