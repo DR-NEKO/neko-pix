@@ -1,0 +1,147 @@
+"""Measure real X11 Ctrl+1 → first visible candidate and Ctrl+C → unmap.
+Run only from tests/smoke-x11.sh, never against the user's session.
+"""
+import ctypes as c
+import json
+import math
+import os
+from pathlib import Path
+import statistics
+import struct
+import subprocess
+import sys
+import time
+
+pid, directory = sys.argv[1:]
+out = Path(directory)
+assert out / "home" == Path.home() and out.name.startswith("x11.")
+P, I, U, S = c.c_void_p, c.c_int, c.c_ulong, c.c_char_p
+X, Xt = c.CDLL("libX11.so.6"), c.CDLL("libXtst.so.6")
+
+
+def bind(lib, name, result, *args):
+    f = getattr(lib, name)
+    f.argtypes, f.restype = args, result
+    return f
+
+
+d = bind(X, "XOpenDisplay", P, S)(None)
+root = bind(X, "XDefaultRootWindow", U, P)(d)
+screen = bind(X, "XDefaultScreen", I, P)(d)
+width = bind(X, "XDisplayWidth", I, P, I)(d, screen)
+height = bind(X, "XDisplayHeight", I, P, I)(d, screen)
+flush = bind(X, "XFlush", I, P)
+sync = bind(X, "XSync", I, P, I)
+get = bind(X, "XGetImage", P, P, U, I, I, I, I, U, I)
+pixel = bind(X, "XGetPixel", U, P, I, I)
+destroy = bind(X, "XDestroyImage", I, P)
+fake = bind(Xt, "XTestFakeKeyEvent", I, P, I, I, U)
+code = bind(X, "XKeysymToKeycode", c.c_ubyte, P, U)
+key = lambda name: code(d, bind(X, "XStringToKeysym", U, S)(name.encode()))
+legacy = bool(os.getenv("NPIX_BENCH_LEGACY"))
+ctrl, alt, one, copy = map(key, ("Control_L", "Alt_L", "a" if legacy else "1", "c"))
+x, y, w, h = (width - 658) // 2, (height - 372) // 2, 658, 372
+background = 0x28508F
+# A borderless override-redirect client is independent of WM titlebar themes.
+win = bind(X, "XCreateSimpleWindow", U, P, U, I, I, I, I, I, U, U)(
+    d, root, x, y, w, h, 0, 0, background)
+props = (U * 16)()
+# offsetof(XSetWindowAttributes, override_redirect) in a 64-bit Xlib.
+assert c.sizeof(U) == 8
+props[11] = 1
+bind(X, "XChangeWindowAttributes", I, P, U, U, P)(d, win, 1 << 9, props)
+bind(X, "XMapRaised", I, P, U)(d, win)
+bind(X, "XWarpPointer", I, P, U, U, I, I, I, I, I, I)(
+    d, 0, root, 0, 0, 0, 0, x + 220, y + 110)
+sync(d, 0)
+
+
+def samples():
+    image = get(d, root, x - 1, y + 73, 3, 1, ~0, 2)
+    assert image
+    result = tuple(pixel(image, col, 0) & 0xffffff for col in range(3))
+    destroy(image)
+    return result
+
+
+def stroke(k):
+    combo = [ctrl, alt, one] if legacy and k == one else [ctrl, k]
+    start = time.monotonic_ns()
+    for val in combo:
+        fake(d, val, 1, 0)
+    for val in reversed(combo):
+        fake(d, val, 0, 0)
+    flush(d)
+    return start
+
+
+def until(start, check):
+    while True:
+        now = samples()
+        elapsed = (time.monotonic_ns() - start) / 1e6
+        if check(now):
+            return round(elapsed, 2)
+        if elapsed > 5000:
+            raise RuntimeError(f"no transition, pixels {list(map(hex, now))}")
+        time.sleep(.0015)
+
+
+def stat():
+    fields = (Path("/proc") / pid / "stat").read_text().split(") ", 1)[1].split()
+    return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
+
+
+def mem():
+    data = (Path("/proc") / pid / "status").read_text().splitlines()
+    return {ln.split(":")[0]: round(int(ln.split()[1]) / 1024, 1) for ln in data
+            if ln.startswith(("VmRSS:", "VmHWM:", "RssAnon:"))}
+
+
+def summary(values):
+    return {k: v for k, v in (
+        ("median", round(statistics.median(values), 2)),
+        ("p95", sorted(values)[math.ceil(.95 * len(values)) - 1]), ("max", max(values)))}
+
+
+time.sleep(.55)
+before = samples()
+print(f"{width}x{height} sample {list(map(hex, before))}", flush=True)
+assert before[1] == background
+count = int(os.getenv("NPIX_BENCH_N", "20"))
+assert 2 <= count <= 100
+bench = {"screen": [width, height], "cycles": count, "before_MiB": mem()}
+visible, closed = [], []
+for i in range(count + 1):
+    # A stale selection cannot satisfy the clipboard assertion.
+    subprocess.run(["xclip", "-selection", "clipboard", "-i"], input=b"reset",
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+    shown = until(stroke(one), lambda rgb: 0x2ED6B9 in rgb[:2])
+    if i == 0:
+        bench["first_ms"] = shown
+        bench["open_MiB"] = mem()
+    else:
+        visible.append(shown)
+    gone = until(stroke(copy), lambda rgb: rgb == before)
+    if i:
+        closed.append(gone)
+    data = subprocess.check_output(["xclip", "-selection", "clipboard", "-o", "-t", "image/png"],
+                                   timeout=4)
+    assert data[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">II", data[16:24]) == (w, h)
+    if i == 0:
+        (out / "candidate.png").write_bytes(data)
+        reference = data
+    else:
+        assert data == reference, f"stale or changed frame in cycle {i}"
+    print(f"cycle {i:2}: {shown} ms, close {gone} ms", flush=True)
+    time.sleep(.035)
+# Verify all source pixels outside the measurement loop.
+pixels = subprocess.check_output(["convert", str(out / "candidate.png"), "-depth", "8", "rgba:-"])
+assert pixels == bytes([40, 80, 143, 255]) * (w * h)
+bench.update({"visible_ms": summary(visible), "close_ms": summary(closed), "after_MiB": mem()})
+time.sleep(.55)
+begin = stat()
+time.sleep(1)
+bench["idle_cpu_one_core_pct"] = round(100 * (stat() - begin), 1)
+bench["idle_MiB"] = mem()
+print(json.dumps(bench), flush=True)
+(out / "latency.json").write_text(json.dumps(bench, indent=2) + "\n")

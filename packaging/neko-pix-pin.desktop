@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Pin with NekoPix
+Name[zh_CN]=用 NekoPix 贴图
+Comment=Open local images as floating references
+Comment[zh_CN]=将选中的本地图片贴到桌面
+TryExec=neko-pix
+Exec=neko-pix open %F
+Icon=neko-pix
+Terminal=false
+NoDisplay=true
+Categories=Graphics;
+MimeType=image/png;image/apng;image/jpeg;image/webp;image/gif;image/tiff;image/bmp;image/avif;

@@ -1,0 +1,45 @@
+[Desktop Entry]
+Type=Application
+Name=NekoPix
+GenericName=Screenshot and annotation tool
+GenericName[zh_CN]=截图与标注工具
+Comment=Capture, annotate, pin and read text from images on X11
+Comment[zh_CN]=在 X11 桌面截图、标注、贴图和识别文字
+TryExec=neko-pix
+Exec=neko-pix show
+Icon=neko-pix
+Terminal=false
+Categories=Graphics;
+Keywords=Screenshot;Capture;Pin;Annotation;OCR;
+Keywords[zh_CN]=截图;截屏;贴图;标注;文字识别;OCR;
+Actions=capture;pin;restore;history;pins;settings;
+
+[Desktop Action capture]
+Name=Capture a region
+Name[zh_CN]=区域截图
+Exec=neko-pix capture
+
+[Desktop Action pin]
+Name=Pin clipboard contents
+Name[zh_CN]=贴剪贴板内容
+Exec=neko-pix pin
+
+[Desktop Action restore]
+Name=Restore last pin
+Name[zh_CN]=恢复上次关闭的贴图
+Exec=neko-pix restore
+
+[Desktop Action history]
+Name=Recent captures
+Name[zh_CN]=截图历史
+Exec=neko-pix history
+
+[Desktop Action pins]
+Name=Manage pins
+Name[zh_CN]=贴图管理
+Exec=neko-pix pins
+
+[Desktop Action settings]
+Name=Preferences
+Name[zh_CN]=偏好设置
+Exec=neko-pix settings

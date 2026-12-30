@@ -1,0 +1,455 @@
+use super::*;
+
+fn layer(x: f32, y: f32, w: f32, h: f32) -> Div {
+    div()
+        .absolute()
+        .left(px(x))
+        .top(px(y))
+        .w(px(w.max(0.)))
+        .h(px(h.max(0.)))
+}
+fn badge() -> Div {
+    row()
+        .text_color(rgb(WHITE))
+        .text_size(px(12.))
+        .bg(rgba(0x131e2bf5))
+        .rounded(px(7.))
+        .shadow_sm()
+        .gap(px(8.))
+        .px(px(10.))
+        .h(px(28.))
+}
+impl Editor {
+    fn update_preview(&mut self, r: Rect, win: &mut Window) {
+        if let Some((_, img)) = self.patch.take() {
+            let _ = win.drop_image(img);
+        }
+        if matches!(self.drag, Some(Drag::Draw))
+            && self.owner.is_none()
+            && self.cut.is_none()
+            && i64::from(r.w) * i64::from(r.h) > 350_000
+            && (self.marks.get(0).is_none() || self.marked.is_some())
+            && let Some(part) = self.marks.preview_region(self.local_area())
+        {
+            let region = Rect::new(r.x + part.x, r.y + part.y, part.w, part.h);
+            let mut preview = region.crop(&self.base);
+            let mut strokes = self.marks.snapshot();
+            strokes.translate((-part.x, -part.y));
+            strokes.paint(&mut preview);
+            self.patch = Some((region, texture(preview)));
+            return;
+        }
+        if let Some(img) = self.marked.take() {
+            let _ = win.drop_image(img);
+        }
+        if self.cut.is_some() || !self.marks.is_empty() {
+            let mut preview = self.region_image();
+            if self.cut.is_some() {
+                checker(&mut preview)
+            }
+            self.marked = Some(texture(preview))
+        }
+    }
+    fn lens(&self, v: View) -> Div {
+        let (x, y) = self.pointer;
+        let (mx, my) = v.pos((x, y));
+        let left = if mx + 217. > v.w { mx - 214. } else { mx + 18. };
+        let top = if my + 199. > v.h { my - 194. } else { my + 18. };
+        let mut lens = div()
+            .absolute()
+            .left(px(left.max(2.)))
+            .top(px(top.max(2.)))
+            .w(px(195.))
+            .bg(rgb(0x152332))
+            .rounded(px(10.))
+            .overflow_hidden()
+            .text_size(px(12.))
+            .text_color(rgb(WHITE))
+            .shadow_lg();
+        for dy in -4..=4 {
+            let mut line = row();
+            for dx in -7..=7 {
+                let [r, g, b] = self.sample((x + dx, y + dy));
+                let color = u32::from_be_bytes([0, r, g, b]);
+                line = line.child(
+                    div()
+                        .size(px(13.))
+                        .bg(rgb(color))
+                        .border_1()
+                        .border_color(rgba(0x16222b22))
+                        .when(dx == 0 || dy == 0, |d| d.border_color(rgba(0x12bd9d66)))
+                        .when(dx == 0 && dy == 0, |d| {
+                            d.border_2().border_color(rgb(0x00cca3))
+                        }),
+                )
+            }
+            lens = lens.child(line)
+        }
+        let [r, g, b] = self.sample(self.pointer);
+        lens.child(
+            row()
+                .py(px(6.))
+                .px(px(9.))
+                .gap(px(6.))
+                .child(
+                    div()
+                        .size(px(14.))
+                        .rounded(px(3.))
+                        .border_1()
+                        .border_color(rgba(0xffffff50))
+                        .bg(rgb(u32::from_be_bytes([0, r, g, b]))),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .truncate()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(self.value()),
+                ),
+        )
+        .child(
+            row()
+                .justify_between()
+                .px(px(9.))
+                .pb(px(8.))
+                .text_size(px(11.))
+                .text_color(rgb(0xc1d3df))
+                .child(format!("{x}, {y}"))
+                .child(format!("{} · 滚轮切换", self.format.name())),
+        )
+    }
+    fn bounds_overlay(&self, v: View, r: Rect, prefs: &Prefs) -> Div {
+        let (x, y, w, h) = v.rect(r);
+        let mut nodes = div().absolute().inset_0();
+        let dim = 0x070e1d00 + (u32::from(prefs.dim) * 255 / 100);
+        for (l, t, d, b) in [
+            (0., 0., v.w, y),
+            (0., y + h, v.w, v.h - y - h),
+            (0., y, x, h),
+            (x + w, y, v.w - x - w, h),
+        ] {
+            nodes = nodes.child(layer(l, t, d, b).bg(rgba(dim)))
+        }
+        nodes = nodes.child(
+            layer(x - 1., y - 1., w + 2., h + 2.)
+                .border_2()
+                .border_color(rgb(prefs.accent)),
+        );
+        if self.selected.is_some() && self.resizable() {
+            let size = f32::from(prefs.handles);
+            for p in r.anchors() {
+                let (ax, ay) = v.pos(p);
+                nodes = nodes.child(
+                    layer(ax - size / 2., ay - size / 2., size, size)
+                        .bg(rgb(WHITE))
+                        .border_1()
+                        .border_color(rgb(TEAL))
+                        .rounded(px(2.)),
+                );
+            }
+        }
+        if let Some(i) = self.picked
+            && let Some(b) = self.marks.bounds(i)
+        {
+            let (x, y, w, h) = v.rect(Rect::new(r.x + b.x, r.y + b.y, b.w, b.h));
+            nodes = nodes.child(
+                layer(x - 3., y - 3., w + 6., h + 6.)
+                    .border_1()
+                    .rounded(px(2.))
+                    .border_color(rgba(0x2485ffcc)),
+            );
+            for (dx, dy) in self.marks.handles(i) {
+                let (ax, ay) = v.pos((r.x + dx, r.y + dy));
+                nodes = nodes.child(
+                    layer(ax - 4.5, ay - 4.5, 9., 9.)
+                        .bg(rgb(WHITE))
+                        .border_2()
+                        .border_color(rgb(0x2485ff))
+                        .rounded_full(),
+                )
+            }
+        }
+        nodes
+    }
+    fn size_tag(&self, v: View, r: Rect, cx: &Context<Self>) -> Div {
+        let (x, y, _, _) = v.rect(r);
+        let mut tag = badge()
+            .child(
+                div()
+                    .text_color(rgb(0xadbdc9))
+                    .child(format!("{}, {}", r.x, r.y)),
+            )
+            .child(div().h(px(13.)).w(px(1.)).bg(rgba(0xffffff35)))
+            .child(
+                div()
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(format!("{} × {} px", r.w, r.h)),
+            );
+        if self.spec.private {
+            tag = tag.child(icon("privacy", 0x9ce7cb, 15.)).child("私密")
+        }
+        if self.ratio.is_some() {
+            tag = tag.child(icon("lock", 0x9ce7cb, 14.))
+        }
+        if self.selected.is_none() {
+            tag = tag.child(self.targets.scope.name())
+        }
+        if self.crop {
+            tag = tag.child("裁剪")
+        }
+        if self.audit.is_none() && self.selected.is_some() && self.drag.is_none() {
+            tag = tag.child(icon("size", 0xade9df, 15.));
+        }
+        let mut outer = row()
+            .gap(px(5.))
+            .absolute()
+            .left(px(x.clamp(
+                6.,
+                (v.w - if self.probe.found { 360. } else { 275. }).max(6.),
+            )))
+            .top(px(if y >= 38. { y - 36. } else { y + 9. }));
+        if self.selected.is_some() && self.drag.is_none() {
+            outer = outer.child(
+                tag.id("adjust-size")
+                    .occlude()
+                    .hover(|s| s.bg(rgb(TEAL)))
+                    .cursor_pointer()
+                    .on_click(cx.listener(|s, _, win, cx| s.act("size", win, cx))),
+            );
+            if self.probe.found {
+                outer = outer.child(
+                    action("inspect", "scan", "", true)
+                        .on_hover(self.hint("发现二维码", "Ctrl+K", cx))
+                        .h(px(28.))
+                        .occlude()
+                        .on_click(cx.listener(|s, _, w, cx| s.act("scan", w, cx))),
+                );
+            }
+        } else {
+            outer = outer.child(tag)
+        }
+        outer
+    }
+}
+
+impl Render for Editor {
+    fn render(&mut self, win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let v = self.view(win);
+        self.scale = v.scale;
+        let r = self.selected.unwrap_or_else(|| self.candidate());
+        let (x, y, w, h) = v.rect(r);
+        if self.dirty || self.selected.is_none() {
+            self.probe = Default::default();
+        }
+        if self.cutting.is_some() {
+            return self.cut_view(v, cx);
+        }
+        if self.selected.is_some() && self.drag.is_none() && self.entry.is_none() {
+            self.probe.schedule(
+                &self.base,
+                r,
+                &self.marks,
+                self.cut.as_ref().map(|s| &s.matte),
+                |s| &mut s.probe,
+                cx,
+            );
+        }
+        if self.dirty {
+            self.update_preview(r, win);
+            self.dirty = false;
+        }
+        let (left, top, iw, ih) = v.rect(self.area());
+        let mut canvas = div().absolute().inset_0().bg(rgb(0x212934)).child(
+            layer(left, top, iw, ih).child(
+                img(self.texture.clone())
+                    .size_full()
+                    .object_fit(ObjectFit::Fill),
+            ),
+        );
+        if let Some(preview) = &self.marked {
+            canvas = canvas.child(
+                layer(x, y, w, h)
+                    .child(img(preview.clone()).size_full().object_fit(ObjectFit::Fill)),
+            )
+        }
+        if let Some((rect, patch)) = &self.patch {
+            let (x, y, w, h) = v.rect(*rect);
+            canvas = canvas.child(
+                layer(x, y, w, h).child(img(patch.clone()).size_full().object_fit(ObjectFit::Fill)),
+            );
+        }
+        canvas = canvas.child(self.bounds_overlay(v, r, cx.global::<Prefs>()));
+        let mut root = div()
+            .size_full()
+            .relative()
+            .overflow_hidden()
+            .font_family(crate::ui::font(cx))
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::key))
+            .on_key_up(cx.listener(|s, e: &KeyUpEvent, _, cx| {
+                if e.keystroke.key == "space" && s.pan.is_some() {
+                    s.end_pan();
+                    cx.notify();
+                }
+                if !e.keystroke.modifiers.alt && e.keystroke.key == "alt" {
+                    s.magnify = s.picker.is_some();
+                    cx.notify()
+                }
+            }))
+            .on_modifiers_changed(cx.listener(|s, e: &ModifiersChangedEvent, _, cx| {
+                s.magnify = s.picker.is_some() || e.modifiers.alt;
+                if matches!(
+                    s.drag,
+                    Some(Drag::Select(..) | Drag::Size(..) | Drag::Move(..))
+                ) {
+                    s.move_drag(e.modifiers.shift, e.modifiers.alt);
+                }
+                cx.notify()
+            }))
+            .child(
+                canvas
+                    .cursor(self.cursor())
+                    .on_mouse_down(MouseButton::Left, cx.listener(Self::down))
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(|s, _, win, cx| s.back(win, cx)),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Middle,
+                        cx.listener(|s, _, w, cx| {
+                            s.act(cx.global::<Prefs>().middle.command(), w, cx)
+                        }),
+                    )
+                    .on_scroll(cx.listener(Self::scroll))
+                    .on_mouse_move(cx.listener(Self::track))
+                    .on_mouse_up(MouseButton::Left, cx.listener(Self::up)),
+            );
+        if self.picker.is_none() && (!self.hidden || self.drag.is_some()) {
+            root = root.child(self.size_tag(v, r, cx))
+        }
+        if self.audit.is_some() {
+            return root.child(self.audit_overlay(v, r, cx));
+        }
+        if self.quick_read.is_some() {
+            return root.child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .occlude()
+                    .bg(rgba(0x17273344))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        panel()
+                            .child(icon("ocr", TEAL, 18.))
+                            .child("正在本地提字…")
+                            .child(action("stop-read", "close", "取消", false).on_click(
+                                cx.listener(|s, _, _, cx| {
+                                    s.quick_read = None;
+                                    s.notice.clear();
+                                    cx.notify()
+                                }),
+                            )),
+                    ),
+            );
+        }
+        if let Some(sheet) = &self.codes {
+            return root.child(sheet.clone());
+        }
+        if let Some(form) = &self.saving {
+            return root.child(form.clone());
+        }
+        if self.beauty.is_some() {
+            return root.child(self.beauty_view(v, cx));
+        }
+        if let Some(entry) = &self.entry {
+            let at = v.pos((r.x + entry.at.0, r.y + entry.at.1));
+            root = root.child(
+                card()
+                    .absolute()
+                    .p(px(10.))
+                    .gap(px(7.))
+                    .occlude()
+                    .w(px(362.))
+                    .left(px(at.0.clamp(6., (v.w - 368.).max(6.))))
+                    .top(px(at.1.clamp(6., (v.h - 196.).max(6.))))
+                    .child(entry.input.clone())
+                    .child(
+                        row()
+                            .gap(px(3.))
+                            .child(muted("Shift + Enter 换行"))
+                            .child(spacer())
+                            .child(
+                                action("dismiss", "", "取消", false)
+                                    .on_click(cx.listener(|s, _, w, cx| s.back(w, cx))),
+                            )
+                            .child(
+                                action("ok", "check", "确定", true)
+                                    .on_click(cx.listener(|s, _, w, cx| s.commit_text(w, cx))),
+                            ),
+                    ),
+            )
+        } else if self.selected.is_some()
+            && !self.hidden
+            && self.drag.is_none()
+            && self.picker.is_none()
+        {
+            root = root.child(self.tools(v, r, cx))
+        }
+        if self.magnify && self.entry.is_none() && self.panel.is_none() {
+            root = root.child(self.lens(v));
+        } else if let Some((tip, key)) = self.hover.state.clone()
+            && self.drag.is_none()
+            && self.panel.is_none()
+        {
+            let p = win.mouse_position();
+            let x = f32::from(p.x);
+            let y = f32::from(p.y);
+            let no_key = key.is_empty();
+            let label = badge().child(tip).when(!no_key, |d| {
+                d.child(div().text_color(rgb(0xa2ecdf)).child(key))
+            });
+            root = root.child(
+                div()
+                    .absolute()
+                    .top(px(if y < 60. { y + 42. } else { y - 61. }))
+                    .left(px((x - 42.).clamp(
+                        6.,
+                        (v.w - (tip.chars().count() as f32 * 13. + if no_key { 28. } else { 96. }))
+                            .max(6.),
+                    )))
+                    .child(label),
+            )
+        }
+        if (!self.notice.is_empty() || self.spec.plan.is_some() || self.returning)
+            && self.panel.is_none()
+            && self.drag.is_none()
+        {
+            let text = if self.notice.is_empty() && self.returning {
+                format!(
+                    "本次复制后粘回 {}　·　{} 取消",
+                    self.targets.paste.as_ref().map_or("原窗口", |p| p.name()),
+                    crate::shortcuts::Scope::Editor.title(
+                        "return-paste",
+                        "Ctrl+Shift+V",
+                        &cx.global::<Prefs>().shortcuts
+                    )
+                )
+            } else if self.notice.is_empty() {
+                format!("Enter   {}", self.spec.plan.unwrap().label())
+            } else {
+                self.notice.clone()
+            };
+            root = root.child(
+                row()
+                    .absolute()
+                    .top(px(14.))
+                    .w_full()
+                    .justify_center()
+                    .child(badge().child(text)),
+            )
+        }
+        root
+    }
+}

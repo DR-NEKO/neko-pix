@@ -1,0 +1,39 @@
+{
+  "screen": [
+    1920,
+    1080
+  ],
+  "cycles": 20,
+  "before_MiB": {
+    "VmHWM": 163.1,
+    "VmRSS": 158.3,
+    "RssAnon": 59.3
+  },
+  "first_ms": 91.97,
+  "open_MiB": {
+    "VmHWM": 194.4,
+    "VmRSS": 194.4,
+    "RssAnon": 95.1
+  },
+  "visible_ms": {
+    "median": 65.29,
+    "p95": 80.25,
+    "max": 85.73
+  },
+  "close_ms": {
+    "median": 73.65,
+    "p95": 91.78,
+    "max": 158.08
+  },
+  "after_MiB": {
+    "VmHWM": 257.9,
+    "VmRSS": 220.3,
+    "RssAnon": 120.7
+  },
+  "idle_cpu_one_core_pct": 1.0,
+  "idle_MiB": {
+    "VmHWM": 257.9,
+    "VmRSS": 163.7,
+    "RssAnon": 64.0
+  }
+}

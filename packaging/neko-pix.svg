@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 64 64">
+  <title>NekoPix</title>
+  <defs>
+    <linearGradient id="sea" gradientUnits="userSpaceOnUse" x1="9" y1="1" x2="52" y2="62">
+      <stop stop-color="#33dfbe"/>
+      <stop offset=".36" stop-color="#059890"/>
+      <stop offset=".67" stop-color="#026671"/>
+      <stop offset="1" stop-color="#003a51"/>
+    </linearGradient>
+    <linearGradient id="glint" x2="0" y2="1">
+      <stop stop-color="#ffffff" stop-opacity=".42"/>
+      <stop offset=".58" stop-color="#c5ffff" stop-opacity=".02"/>
+      <stop offset="1" stop-color="#21d6c1" stop-opacity=".38"/>
+    </linearGradient>
+  </defs>
+  <rect x="2.1" y="2.1" width="59.8" height="59.8" rx="12.8" fill="url(#sea)"/>
+  <rect x="2.5" y="2.5" width="59" height="59" rx="12.4" stroke="url(#glint)" stroke-width=".8" fill="none"/>
+  <path d="M10 24V14Q10 10 14 10H25 M54 40V50Q54 54 50 54H39"
+        stroke="white" stroke-width="3.75" fill="none" stroke-linecap="round"/>
+  <path fill="#ffca39" d="M49 9Q49.75 9 50.1 10.1Q51 12.6 53.7 13.7Q55.5 14.5 53.7 15.4Q51.1 16.4 50 19.4Q49 21.1 48.1 19.4Q47 16.4 44.3 15.4Q42.5 14.5 44.3 13.7Q47.1 12.6 48 10.1Q48.3 9 49 9Z"/>
+  <path fill="white" d="M17.6 28.4C16.6 22 17.5 17 19.3 17C21 17 24.9 20.5 27.2 22.8Q32 21.3 36.8 22.8C39.1 20.5 43 17 44.7 17C46.5 17 47.4 22 46.4 28.4C51.1 36.3 45.3 44.7 36.1 46.3L32.6 51.4Q32 52.3 31.4 51.4L27.9 46.3C18.7 44.7 12.9 36.3 17.6 28.4Z"/>
+  <path d="M26 32V35.4M38 32V35.4" stroke="#004a50" stroke-width="3.4" stroke-linecap="round"/>
+</svg>

@@ -1,0 +1,73 @@
+source tests/arm-helpers.sh
+yoff=0
+if [[ $suite == gnome* ]];then
+    field=$(window_id '^Fieldnote')
+    yoff=$(xwininfo -id "$field"|awk '/Absolute upper-left Y:/{print $4}')
+fi
+home=$(wait_arm '^NekoPix$')
+wait_pixels "$home" home 'p{236,91}.r<.1&&p{236,91}.g>.36&&p{236,91}.g<.58'
+xdotool key ctrl+1
+wait_arm '^截图 · NekoPix$' >/dev/null
+sleep 5
+xdotool mousemove 254 "$((85+yoff))" mousedown 1 sleep .4 mousemove 1210 "$((468+yoff))" sleep 1 mouseup 1 sleep 2 key a sleep .7 mousemove 546 "$((158+yoff))" mousedown 1 sleep .5 mousemove 398 "$((248+yoff))" sleep 1 mouseup 1 sleep 2
+wait_pixels root selection "p{472,$((204+yoff))}.r>.9&&p{472,$((204+yoff))}.g<.5"
+xdotool key 2
+pin=$(wait_arm '^贴图 · NekoPix$')
+wait_pixels "$pin" pin 'p{218,119}.r>.9&&p{218,119}.g<.5'
+xprop -id "$pin" _NET_WM_STATE |grep -q _NET_WM_STATE_ABOVE
+xdotool key ctrl+shift+s
+wait_for_file png
+images=("$folder"/*.png)
+[[ $(image_size "${images[0]}") == 956x383 ]]
+convert "${images[0]}" -format '%[fx:p{218,119}.r>.9&&p{218,119}.g<.5]' info: |grep -qx 1
+echo "OK  ARM64 real window, passive hotkey, selection, arrow, above and saved pixels"
+
+# Optional end-to-end ARM engine runs use the caller's native AArch64
+# Tesseract (or an emulated copy) and an installed Chinese language pack.
+if [[ "${ARM_EXTRA:-0}" == 1 ]];then
+    xdotool key Escape sleep 2
+    "$app" capture --rect "270,$((87+yoff)),400,83"
+    wait_arm '^截图 · NekoPix$' >/dev/null
+    sleep 5
+    printf 'not-ready' | xclip -selection clipboard -i >"$results/clipboard.log" 2>&1
+    xdotool key ctrl+shift+x
+    for _ in {1..100};do
+        if timeout 1 xclip -selection clipboard -o -t UTF8_STRING >"$results/text.txt" && grep -q 'Edge Station 2048' "$results/text.txt";then break;fi
+        sleep .75
+    done
+    grep -q 'Edge Station 2048' "$results/text.txt"
+    tr -d ' ' <"$results/text.txt" |grep -q 设备性能概览
+    echo 'OK  ARM64 quick OCR on a mixed Chinese/English selection'
+    xdotool mousemove 42 62
+    printf '2016 offline 设备' | xclip -selection clipboard -i >"$results/clipboard.log" 2>&1
+    "$app" qr
+    pin=$(wait_arm '^贴图 · NekoPix$')
+    xdotool sleep 6 windowactivate "$pin" key ctrl+shift+s
+    for _ in {1..60}; do
+        files=("$folder"/*.png)
+        if (( ${#files[@]}>=2 ));then break;fi
+        sleep .7
+    done
+    "$app" scan "${files[1]}" --json > "$results/qr.json"
+    grep -q '2016 offline 设备' "$results/qr.json"
+    echo 'OK  ARM64 create and decode UTF-8 QR'
+    xdotool key Escape sleep 2
+    "$app" capture --rect "265,$((409+yoff)),926,322"
+    wait_arm '^截图 · NekoPix$' >/dev/null
+    sleep 5
+    xdotool key l
+    bar=$(wait_arm '^采集 · NekoPix$')
+    sleep 4
+    xdotool mousemove 555 573 click 5 sleep 2 click 5 sleep 2 click 5 sleep 3
+    import -window "$bar" "$results/scroll.png"
+    xdotool mousemove --window "$bar" 451 28 click 1
+    pin=$(wait_arm '^贴图 · NekoPix$')
+    xdotool sleep 6 windowactivate "$pin" key ctrl+shift+s
+    for _ in {1..65}; do
+        files=("$folder"/*.png)
+        if (( ${#files[@]}>=3 ));then break;fi
+        sleep .8
+    done
+    [[ $(image_size "${files[2]}") == 926x598 ]]
+    echo 'OK  ARM64 real scroll and pin export 926x598'
+fi

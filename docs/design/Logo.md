@@ -1,0 +1,7 @@
+# NekoPix 图标
+
+使用内置 imagegen 工具生成[原始设计](neko-pix-original.png)，再按 64 单位网格重绘[可缩放版本](../../packaging/neko-pix.svg)。取景框、猫耳与定位尖角组成图标。托盘与应用窗口使用同一份 [128 像素图标](../../packaging/neko-pix.png)，打包时另提供常用的小尺寸图标。
+
+## 设计提示词
+
+Create ONE original distinctive app icon for NekoPix, a fast Linux screenshot and floating pin utility. Square artboard, real transparency outside the icon, straight-on view. Memorable professional graphic design at desktop icon scale. A soft continuous-corner rounded square tile filling 92% of canvas, deep ocean petrol at bottom right to luminous mint teal at top left, gentle satin gradient, just a subtle light edge. In the center, a strong flat white negative-space pictogram: a minimalist compact front-view white cat head with two pointed ears, two small vertical dark teal pill eyes, and the bottom of its chin tapers into a single small sharp downward map pin tip. No mouth, no whiskers. Precisely aligned thick white camera viewfinder corner strokes at top-left and bottom-right of tile loosely frame the cat; keep a clean gap around its ears and chin. A single tiny golden mango four-point sparkle in upper right. Bold balanced geometry, at a glance it means 'capture and pin'. Uncluttered negative space and large forms readable even at 24 pixels. No shadow outside tile, no external scenery, no typography, no letters, no extra shapes, no watermark. Icon alone centered on transparent canvas.

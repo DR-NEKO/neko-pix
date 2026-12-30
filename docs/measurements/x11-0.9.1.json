@@ -1,0 +1,262 @@
+{
+  "0.9.0": {
+    "Openbox": {
+      "screen": [
+        1920,
+        1080
+      ],
+      "cycles": 20,
+      "before_MiB": {
+        "VmHWM": 165.6,
+        "VmRSS": 160.8,
+        "RssAnon": 60.2
+      },
+      "first_ms": 66.03,
+      "open_MiB": {
+        "VmHWM": 176.7,
+        "VmRSS": 176.3,
+        "RssAnon": 75.4
+      },
+      "visible_ms": {
+        "median": 39.04,
+        "p95": 49.66,
+        "max": 56.87
+      },
+      "close_ms": {
+        "median": 48.78,
+        "p95": 66.52,
+        "max": 99.93
+      },
+      "after_MiB": {
+        "VmHWM": 215.1,
+        "VmRSS": 195.4,
+        "RssAnon": 94.0
+      },
+      "idle_cpu_one_core_pct": 0.0,
+      "idle_MiB": {
+        "VmHWM": 215.1,
+        "VmRSS": 145.3,
+        "RssAnon": 43.9
+      }
+    },
+    "GNOME 42": {
+      "screen": [
+        1920,
+        1080
+      ],
+      "cycles": 20,
+      "before_MiB": {
+        "VmHWM": 163.7,
+        "VmRSS": 158.8,
+        "RssAnon": 59.3
+      },
+      "first_ms": 98.77,
+      "open_MiB": {
+        "VmHWM": 188.2,
+        "VmRSS": 188.2,
+        "RssAnon": 88.3
+      },
+      "visible_ms": {
+        "median": 70.05,
+        "p95": 72.2,
+        "max": 73.08
+      },
+      "close_ms": {
+        "median": 82.26,
+        "p95": 97.01,
+        "max": 177.51
+      },
+      "after_MiB": {
+        "VmHWM": 256.4,
+        "VmRSS": 230.6,
+        "RssAnon": 130.4
+      },
+      "idle_cpu_one_core_pct": 0.0,
+      "idle_MiB": {
+        "VmHWM": 256.4,
+        "VmRSS": 163.9,
+        "RssAnon": 63.6
+      }
+    },
+    "pin_memory_MiB": [
+      {
+        "pins": 0.0,
+        "RSS": 161.0,
+        "anonymous": 60.2,
+        "peak": 165.9
+      },
+      {
+        "pins": 1.0,
+        "RSS": 176.1,
+        "anonymous": 72.9,
+        "peak": 205.6
+      },
+      {
+        "pins": 2.0,
+        "RSS": 215.1,
+        "anonymous": 111.5,
+        "peak": 238.6
+      },
+      {
+        "pins": 3.0,
+        "RSS": 250.5,
+        "anonymous": 146.9,
+        "peak": 278.2
+      },
+      {
+        "pins": 4.0,
+        "RSS": 286.8,
+        "anonymous": 183.2,
+        "peak": 313.5
+      },
+      {
+        "pins": 5.0,
+        "RSS": 321.5,
+        "anonymous": 217.9,
+        "peak": 350.3
+      },
+      {
+        "pins": 6.0,
+        "RSS": 359.5,
+        "anonymous": 255.9,
+        "peak": 383.0
+      },
+      {
+        "pins": 6.0,
+        "RSS": 361.0,
+        "anonymous": 257.4,
+        "peak": 383.0
+      }
+    ]
+  },
+  "0.9.1": {
+    "Openbox": {
+      "screen": [
+        1920,
+        1080
+      ],
+      "cycles": 20,
+      "before_MiB": {
+        "VmHWM": 165.5,
+        "VmRSS": 160.7,
+        "RssAnon": 59.9
+      },
+      "first_ms": 48.77,
+      "open_MiB": {
+        "VmHWM": 176.5,
+        "VmRSS": 176.2,
+        "RssAnon": 75.3
+      },
+      "visible_ms": {
+        "median": 35.27,
+        "p95": 42.57,
+        "max": 47.35
+      },
+      "close_ms": {
+        "median": 48.11,
+        "p95": 72.63,
+        "max": 77.42
+      },
+      "after_MiB": {
+        "VmHWM": 214.5,
+        "VmRSS": 214.5,
+        "RssAnon": 113.3
+      },
+      "idle_cpu_one_core_pct": 0.0,
+      "idle_MiB": {
+        "VmHWM": 214.5,
+        "VmRSS": 144.7,
+        "RssAnon": 43.5
+      }
+    },
+    "GNOME 42": {
+      "screen": [
+        1920,
+        1080
+      ],
+      "cycles": 20,
+      "before_MiB": {
+        "VmHWM": 162.6,
+        "VmRSS": 157.5,
+        "RssAnon": 59.1
+      },
+      "first_ms": 87.66,
+      "open_MiB": {
+        "VmHWM": 192.4,
+        "VmRSS": 192.4,
+        "RssAnon": 93.7
+      },
+      "visible_ms": {
+        "median": 63.68,
+        "p95": 74.39,
+        "max": 78.95
+      },
+      "close_ms": {
+        "median": 78.19,
+        "p95": 105.58,
+        "max": 150.22
+      },
+      "after_MiB": {
+        "VmHWM": 253.1,
+        "VmRSS": 211.7,
+        "RssAnon": 112.8
+      },
+      "idle_cpu_one_core_pct": 0.0,
+      "idle_MiB": {
+        "VmHWM": 253.1,
+        "VmRSS": 163.2,
+        "RssAnon": 64.3
+      }
+    },
+    "pin_memory_MiB": [
+      {
+        "pins": 0.0,
+        "RSS": 160.3,
+        "anonymous": 60.0,
+        "peak": 165.4
+      },
+      {
+        "pins": 1.0,
+        "RSS": 172.9,
+        "anonymous": 70.0,
+        "peak": 201.9
+      },
+      {
+        "pins": 2.0,
+        "RSS": 206.7,
+        "anonymous": 103.3,
+        "peak": 225.9
+      },
+      {
+        "pins": 3.0,
+        "RSS": 238.5,
+        "anonymous": 135.2,
+        "peak": 266.8
+      },
+      {
+        "pins": 4.0,
+        "RSS": 271.5,
+        "anonymous": 168.2,
+        "peak": 299.0
+      },
+      {
+        "pins": 5.0,
+        "RSS": 302.4,
+        "anonymous": 199.1,
+        "peak": 331.4
+      },
+      {
+        "pins": 6.0,
+        "RSS": 337.7,
+        "anonymous": 234.4,
+        "peak": 360.8
+      },
+      {
+        "pins": 6.0,
+        "RSS": 339.3,
+        "anonymous": 236.0,
+        "peak": 360.8
+      }
+    ]
+  }
+}

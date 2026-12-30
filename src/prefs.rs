@@ -1,0 +1,271 @@
+//! Serialized preferences contain no captured pixels, recognized text or paths
+//! of previously opened files. Session-only state is kept separate.
+use crate::{color, config_dir, document::Rect};
+use anyhow::{Context, Result, ensure};
+use gpui::{App, Global};
+use serde::{Deserialize, Serialize};
+use std::{
+    fs,
+    io::Write,
+    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
+    path::Path,
+};
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Theme {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Gesture {
+    #[default]
+    Copy,
+    Pin,
+    Save,
+    Ocr,
+    None,
+}
+impl Gesture {
+    pub fn command(self) -> &'static str {
+        match self {
+            Self::Copy => "copy",
+            Self::Pin => "pin",
+            Self::Save => "save",
+            Self::Ocr => "ocr",
+            Self::None => "",
+        }
+    }
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Copy => "复制",
+            Self::Pin => "贴图",
+            Self::Save => "保存",
+            Self::Ocr => "提字",
+            Self::None => "无",
+        }
+    }
+    pub fn next(self) -> Self {
+        match self {
+            Self::Copy => Self::Pin,
+            Self::Pin => Self::Save,
+            Self::Save => Self::Ocr,
+            Self::Ocr => Self::None,
+            Self::None => Self::Copy,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Prefs {
+    pub theme: Theme,
+    pub accent: u32,
+    pub handles: u8,
+    pub dim: u8,
+    pub pointer: bool,
+    pub auto_qr: bool,
+    pub auto_pin_ocr: bool,
+    pub ocr_lang: crate::ocr::Language,
+    pub quick_format: crate::ocr::format::Format,
+    pub color_format: color::Format,
+    pub color_template: String,
+    pub double_click: Gesture,
+    pub middle: Gesture,
+    pub preset: Option<Rect>,
+    pub remember: bool,
+    pub history_limit: usize,
+    pub retention_days: u32,
+    pub persist_history: bool,
+    pub restore_pins: bool,
+    pub minimal: bool,
+    pub launcher: crate::launcher::Config,
+    pub profiles: crate::workflow::Profiles,
+    pub shortcuts: crate::shortcuts::Map,
+    pub tool_order: Vec<String>,
+    pub visible_tools: usize,
+    pub copy_pin: bool,
+    pub drag_to_capture: bool,
+    pub autosave: bool,
+    pub output: crate::export::Options,
+    pub routes: crate::routes::Rules,
+    pub favorite_frame: Option<crate::frame::Style>,
+}
+impl Default for Prefs {
+    fn default() -> Self {
+        Self {
+            theme: Theme::System,
+            accent: 0x2ed6b9,
+            handles: 8,
+            dim: 51,
+            pointer: false,
+            auto_qr: true,
+            auto_pin_ocr: true,
+            ocr_lang: Default::default(),
+            quick_format: Default::default(),
+            color_format: color::Format::Hex,
+            color_template: "0x{hex}".into(),
+            double_click: Gesture::Copy,
+            middle: Gesture::Pin,
+            preset: None,
+            remember: true,
+            history_limit: 24,
+            retention_days: 7,
+            persist_history: false,
+            restore_pins: false,
+            minimal: false,
+            launcher: Default::default(),
+            profiles: crate::workflow::defaults(),
+            shortcuts: Default::default(),
+            tool_order: crate::shortcuts::default_order(),
+            visible_tools: 10,
+            copy_pin: false,
+            drag_to_capture: false,
+            autosave: false,
+            output: Default::default(),
+            routes: Default::default(),
+            favorite_frame: None,
+        }
+    }
+}
+impl Global for Prefs {}
+impl Prefs {
+    pub fn checked(self) -> Result<Self> {
+        ensure!(
+            (1..=200).contains(&self.history_limit) && self.retention_days <= 365,
+            "历史保留数量或时间无效"
+        );
+        ensure!(
+            self.accent <= 0xffffff && (5..=16).contains(&self.handles) && self.dim <= 90,
+            "选区外观配置无效"
+        );
+        ensure!(
+            self.color_template.len() <= 180 && !self.color_template.trim().is_empty(),
+            "取色模板为空或过长"
+        );
+        if let Some(r) = self.preset {
+            ensure!(r.valid(), "预设选区无效")
+        }
+        for (i, entry) in self.launcher.entries.iter().enumerate() {
+            ensure!(
+                !self.launcher.entries[..i].contains(entry),
+                "请为悬浮条设置不同的动作"
+            );
+        }
+        crate::workflow::validate(&self.profiles)?;
+        crate::shortcuts::check(&self.shortcuts)?;
+        let mut tools = self.tool_order.clone();
+        tools.sort();
+        let mut defaults = crate::shortcuts::default_order();
+        defaults.sort();
+        ensure!(
+            tools == defaults && (5..=10).contains(&self.visible_tools),
+            "工具栏顺序或数量无效"
+        );
+        if let Some(style) = self.favorite_frame {
+            style.validate()?
+        }
+        self.output.validate()?;
+        self.check_rules()?;
+        Ok(self)
+    }
+    pub fn load() -> Result<Self> {
+        let file = config_dir().join("options.json");
+        if !file.try_exists()? {
+            return Ok(Self::default());
+        }
+        Self::read(&file)
+    }
+    pub fn read(file: &Path) -> Result<Self> {
+        ensure!(fs::metadata(file)?.len() <= 65536, "配置文件过大");
+        let mut settings: Self =
+            serde_json::from_slice(&fs::read(file)?).context("无法读取设置")?;
+        crate::shortcuts::migrate(&mut settings.shortcuts);
+        settings.checked()
+    }
+    pub fn store(&self) -> Result<()> {
+        atomic_write(
+            &config_dir().join("options.json"),
+            &serde_json::to_vec_pretty(self)?,
+        )
+    }
+}
+pub fn update(cx: &mut App, apply: impl FnOnce(&mut Prefs)) -> Result<()> {
+    let mut prefs = cx.global::<Prefs>().clone();
+    apply(&mut prefs);
+    let prefs = prefs.checked()?;
+    let new_drag = if prefs.drag_to_capture && cx.global::<crate::Core>().drag.is_none() {
+        Some(crate::xdesktop::drag::bind(
+            cx.global::<crate::Core>().commands.clone(),
+        )?)
+    } else {
+        None
+    };
+    prefs.store()?;
+    if !prefs.drag_to_capture || new_drag.is_some() {
+        cx.global_mut::<crate::Core>().drag = new_drag;
+    }
+    crate::routes::reset_changed(cx.global::<Prefs>(), &prefs);
+    crate::history::configure(&prefs, cx);
+    crate::ui::set_theme(prefs.theme, cx);
+    let changed = cx.global::<Prefs>().launcher != prefs.launcher
+        || cx.global::<Prefs>().profiles != prefs.profiles;
+    cx.set_global(prefs);
+    if changed {
+        crate::launcher::sync(cx);
+    }
+    cx.refresh_windows();
+    Ok(())
+}
+
+pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
+    let parent = path.parent().context("找不到目录")?;
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(parent)?;
+    let seq = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_nanos();
+    let tmp = parent.join(format!(".neko-{}-{seq}.tmp", std::process::id()));
+    let mut file = fs::OpenOptions::new()
+        .mode(0o600)
+        .write(true)
+        .create_new(true)
+        .open(&tmp)?;
+    let result = file
+        .write_all(bytes)
+        .and_then(|_| file.sync_all())
+        .and_then(|_| fs::rename(&tmp, path));
+    if result.is_err() {
+        let _ = fs::remove_file(tmp);
+    }
+    Ok(result?)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn preferences_handle_upgrades_and_corrupt_values() {
+        let p: Prefs = serde_json::from_str(r#"{"pointer":true}"#).unwrap();
+        assert_eq!(p.middle, Gesture::Pin);
+        assert!(p.pointer && !p.persist_history);
+        assert!(
+            Prefs {
+                dim: 100,
+                ..p.clone()
+            }
+            .checked()
+            .is_err()
+        );
+        assert!(
+            Prefs {
+                preset: Some(Rect::new(i32::MAX, 1, 1, 1)),
+                ..p
+            }
+            .checked()
+            .is_err()
+        );
+    }
+}
