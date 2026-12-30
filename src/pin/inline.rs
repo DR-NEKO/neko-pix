@@ -59,7 +59,7 @@ impl Pin {
     fn read_pos(&self, at: Point<Pixels>, win: &Window) -> Pos {
         let r = Rect::of(&self.doc.base);
         self.effects.inverse(
-            self.viewport(win).pixel(viewport::native(at, win)),
+            self.viewport(win).pixel(self.local_pixel(at, win)),
             (r.w, r.h),
         )
     }
@@ -117,7 +117,7 @@ impl Pin {
             && !self.hidden
             && !win.modifiers().shift
             && self.drag.is_none()
-            && (self.reading.manual || !Self::edge(at, win.viewport_size()))
+            && (self.reading.manual || !self.on_edge(at, win))
             && self
                 .reading
                 .map
@@ -220,9 +220,7 @@ impl Pin {
         if !self.reading.manual && self.reading.map.is_none() {
             return false;
         }
-        if event.modifiers.shift
-            || (!self.reading.manual && Self::edge(event.position, w.viewport_size()))
-        {
+        if event.modifiers.shift || (!self.reading.manual && self.on_edge(event.position, w)) {
             if self.reading.selected() {
                 self.reading.exit();
                 cx.notify();

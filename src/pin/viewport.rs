@@ -173,7 +173,7 @@ pub(super) struct Tile {
 }
 impl Pin {
     pub(super) fn viewport(&self, w: &Window) -> View {
-        let view = w.viewport_size();
+        let view = self.content_size(w);
         let px = |n| (f32::from(n) * w.scale_factor()).round().max(1.) as i32;
         View::new(
             self.doc.base.dimensions(),

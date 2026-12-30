@@ -79,7 +79,7 @@ pub(super) fn open(s: &Pin, win: &Window, cx: &mut App) {
     let desk = &cx.global::<Core>().desktop;
     let mut pointer = desk.pointer();
     // With F10 the pointer can be on a different monitor.
-    if let Some(bounds) = desk.bounds(s.id)
+    if let Some(bounds) = s.content_bounds(desk)
         && !bounds.contains(pointer)
     {
         pointer = (bounds.x + bounds.w / 2, bounds.y + bounds.h / 2);

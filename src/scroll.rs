@@ -1,5 +1,6 @@
 //! A small non-activating toolbar outside the selection. Capture work and
 //! matching happen off the UI thread. Exactly one pass may be in flight.
+mod preview;
 mod review;
 mod session;
 use crate::{
@@ -49,6 +50,7 @@ struct Bar {
     queued: Option<Command>,
     confirm: Option<(Command, Instant)>,
     miniature: Option<Arc<RenderImage>>,
+    side: Option<preview::Side>,
     dims: Option<(u32, u32)>,
     can_undo: bool,
     message: String,
@@ -76,6 +78,7 @@ pub fn open(
     let bounds = layout
         .controls(area, scale, &[516., 448., 400.], 56.)
         .context("请在选区上方或下方留出 64 像素放置长截图工具")?;
+    let side_bounds = preview::placement(&layout, area, bounds, scale);
     crate::launcher::suspend(cx);
     let mut opts = options(
         at(
@@ -95,6 +98,9 @@ pub fn open(
         cx.new(|cx: &mut Context<Bar>| {
             cx.on_release(|s, cx| {
                 s.stop.store(true, Ordering::Release);
+                if let Some(side) = s.side.take() {
+                    side.close(cx);
+                }
                 if let Some(i) = s.miniature.take() {
                     cx.drop_image(i, None);
                 }
@@ -137,6 +143,7 @@ pub fn open(
                 dims: None,
                 can_undo: false,
                 miniature: None,
+                side: None,
                 message: "准备长截图…".into(),
                 review: None,
                 hover: Default::default(),
@@ -144,8 +151,35 @@ pub fn open(
         })
     });
     cx.spawn(async move |cx| {
-        if let Err(e) = opened.await {
-            cx.update(|cx| crate::report(format!("无法创建滚动工具条  {e}"), cx))
+        let bar = match opened.await {
+            Ok(handle) => handle,
+            Err(e) => {
+                cx.update(|cx| crate::report(format!("无法创建滚动工具条  {e}"), cx));
+                return;
+            }
+        };
+        if let Some(bounds) = side_bounds {
+            let opened = cx.update(|cx| preview::open(bounds, scale, right, cx));
+            if let Ok(window) = opened.await {
+                cx.update(|cx| {
+                    let mut side = Some(preview::Side { bounds, window });
+                    let _ = bar.update(cx, |s, _, cx| {
+                        if s.review.is_none()
+                            && s.cfg.layout == cx.global::<Core>().desktop.layout()
+                        {
+                            s.side = side.take();
+                            if let Some(state) = &s.state
+                                && let Some(side) = &s.side
+                            {
+                                side.show(preview::Frame::new(&state.strip, bounds), cx);
+                            }
+                        }
+                    });
+                    if let Some(orphan) = side {
+                        orphan.close(cx);
+                    }
+                });
+            }
         }
     })
     .detach();
@@ -172,25 +206,34 @@ impl Bar {
         let stop = Arc::new(AtomicBool::new(false));
         self.stop = stop.clone();
         let mode = self.mode;
+        let side_bounds = self.side.as_ref().map(|s| s.bounds);
         cx.spawn_in(w, async move |weak, cx| {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    if let Some(mut s) = state.take() {
+                    let session = if let Some(mut s) = state.take() {
                         s.mode = mode;
                         s.advance(&stop);
-                        Ok(s)
+                        s
                     } else {
-                        Session::begin(cfg)
-                    }
+                        Session::begin(cfg)?
+                    };
+                    let frame = side_bounds
+                        .filter(|_| session.changed)
+                        .map(|bounds| preview::Frame::new(&session.strip, bounds));
+                    anyhow::Ok((session, frame))
                 })
                 .await;
             let _ = weak.update_in(cx, |s, win, cx| {
                 s.in_flight = false;
                 match result {
-                    Ok(session) => {
+                    Ok((session, frame)) => {
                         if session.layout_changed {
                             s.relocate(win, cx);
+                        } else if let Some(side) = &s.side
+                            && let Some(frame) = frame
+                        {
+                            side.show(frame, cx);
                         }
                         let refresh = session.changed
                             || s.message != session.message
@@ -199,7 +242,7 @@ impl Bar {
                         s.message = session.message.clone();
                         s.state = Some(session);
                         if refresh {
-                            s.refresh(win, cx)
+                            s.refresh_bar(win, cx)
                         }
                     }
                     Err(err) => {
@@ -216,7 +259,10 @@ impl Bar {
         })
         .detach();
     }
-    fn relocate(&mut self, w: &Window, cx: &App) {
+    fn relocate(&mut self, w: &Window, cx: &mut App) {
+        if let Some(side) = self.side.take() {
+            side.close(cx);
+        }
         let d = &cx.global::<Core>().desktop;
         let now = d.layout();
         if now.covers(self.bounds) {
@@ -228,7 +274,16 @@ impl Bar {
         self.bounds.y = m.y + (m.h - self.bounds.h - 12).max(0);
         position(self.bounds, native_id(w), cx)
     }
+    // User edits (undo, crop, rollback) bypass the capture worker.
     fn refresh(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(side) = &self.side
+            && let Some(state) = &self.state
+        {
+            side.show(preview::Frame::new(&state.strip, side.bounds), cx);
+        }
+        self.refresh_bar(w, cx);
+    }
+    fn refresh_bar(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if let Some(state) = self.state.as_ref() {
             self.dims = Some(state.strip.dimensions(state.strip.cuts.len()));
             self.can_undo = state.strip.can_rollback();
@@ -318,6 +373,13 @@ impl Bar {
                 }
             }
             Command::Reset => {
+                if let Some(side) = &self.side {
+                    side.hide(cx);
+                }
+                if let Some(old) = self.miniature.take() {
+                    let _ = w.drop_image(old);
+                }
+                self.can_undo = false;
                 self.state = None;
                 self.dims = None;
                 self.mode = Mode::Manual;

@@ -215,7 +215,7 @@ impl Library {
         let mut rects = vec![];
         for handle in handles {
             let p = handle.read(cx)?;
-            if let Some(rect) = cx.global::<Core>().desktop.bounds(p.id) {
+            if let Some(rect) = p.content_bounds(&cx.global::<Core>().desktop) {
                 rects.push(rect);
                 selected.push(handle);
             }

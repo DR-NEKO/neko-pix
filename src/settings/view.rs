@@ -10,7 +10,7 @@ fn section(label: &'static str) -> Div {
 fn line(text: &'static str) -> Div {
     row().gap(px(7.)).min_h(px(31.)).child(text).child(spacer())
 }
-fn toggle(id: &'static str, text: &'static str, on: bool) -> Stateful<Div> {
+pub(super) fn toggle(id: &'static str, text: &'static str, on: bool) -> Stateful<Div> {
     row()
         .id(id)
         .w_full()
@@ -556,6 +556,7 @@ impl Preferences {
                 .child(muted(
                     "支持 {hex}  {r}  {g}  {b}  {x}  {y}。按住 Alt 滚轮切换格式。",
                 )),
+            self.pin_shadow_settings(cx),
         ]
     }
     fn backup(&self, cx: &Context<Self>) -> Vec<Div> {

@@ -1,6 +1,7 @@
 //! Staged preferences. The global hotkeys, autostart entry and the user's
 //! saved settings are changed only by an explicit Apply.
 mod anchors;
+mod shadow;
 mod view;
 use crate::{
     Core, DEFAULT_KEYS, PIX_KEYS,
@@ -10,7 +11,7 @@ use crate::{
     shortcuts::{self, Scope},
     ui::*,
 };
-use anchors::{FILL, OUTLINE};
+use anchors::{FILL, OUTLINE, SHADOW};
 use anyhow::{Context as _, Result, ensure};
 use gpui::{prelude::*, *};
 use serde::{Deserialize, Serialize};
@@ -167,6 +168,7 @@ fn entries(p: &Prefs, keys: &[String; 3], cx: &mut App) -> Fields {
         .chain([
             anchors::hex(p.anchors.fill),
             anchors::hex(p.anchors.outline_color),
+            anchors::hex(p.pin_shadow_color),
         ]),
         cx,
     )
@@ -292,6 +294,8 @@ impl Preferences {
             .context("锚点填色需要六位十六进制颜色，如 #FFFFFF")?;
         p.anchors.outline_color = anchors::parse(&self.fields.text(OUTLINE, cx))
             .context("锚点描边需要六位十六进制颜色，如 #008F7B")?;
+        p.pin_shadow_color = anchors::parse(&self.fields.text(SHADOW, cx))
+            .context("贴图阴影需要六位十六进制颜色，如 #2F99FF")?;
         let keys = self.global_keys(cx);
         for (i, entry) in p.profiles.iter_mut().enumerate() {
             let slot = crate::workflow::FIELD + i * 2;
@@ -503,11 +507,12 @@ impl Preferences {
                     }
                     Page::Privacy => 6..8,
                     Page::Look => {
-                        let slots = [FILL, OUTLINE, 8];
+                        let slots = [FILL, OUTLINE, 8, SHADOW];
+                        let n = slots.len();
                         let next = slots
                             .iter()
                             .position(|&i| self.fields.0[i].read(cx).focus_handle(cx).is_focused(w))
-                            .map(|i| (i + if k.modifiers.shift { 2 } else { 1 }) % 3)
+                            .map(|i| (i + if k.modifiers.shift { n - 1 } else { 1 }) % n)
                             .unwrap_or(0);
                         self.fields.focus(slots[next], w, cx);
                         cx.stop_propagation();

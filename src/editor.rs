@@ -438,7 +438,16 @@ fn launch(
             // A click or movement promotes it to a complete interactive scene
             // immediately, even if the timer has not fired.
             let preview = ticket.filter(|frame| frame.visible());
-            if preview.is_some() {
+            // Motion between the initial pointer query and mapping the editor
+            // need not generate an event for this window. Reconcile it before
+            // processing queued copy or pin keys, using the same frozen scene.
+            let current = if preview.is_some() {
+                cx.global::<Core>().desktop.pointer()
+            } else {
+                pointer
+            };
+            let interactive = preview.is_some() && current != pointer;
+            if preview.is_some() && !interactive {
                 cx.spawn(async move |this, cx| {
                     cx.background_executor()
                         .timer(std::time::Duration::from_millis(110))
@@ -455,7 +464,7 @@ fn launch(
             Editor {
                 preview,
                 partial,
-                interactive: false,
+                interactive,
                 returning: false,
                 focus,
                 recording,
@@ -497,7 +506,7 @@ fn launch(
                 before_drag: None,
                 before_candidate: None,
                 on_release: None,
-                pointer,
+                pointer: current,
                 tool: Tool::Move,
                 style: Style::default(),
                 styles: cx

@@ -205,7 +205,7 @@ if os.getenv("suite")=="ocr":
 column = 0
 first = 0
 draw(first)
-if os.getenv("suite") in ("guard","windows","candidate-edge","editor-fast","gnome-editor-fast"):
+if os.getenv("suite") in ("guard","windows","candidate-edge","editor-fast","gnome-editor-fast","candidate-window","gnome-candidate-window","gnome-candidate-files"):
     # A visible, unmanaged popup, with unchanged focus and pointer child.
     # OverrideRedirect's native offset in LP64 XSetWindowAttributes.
     class Attributes(c.Structure):
@@ -221,6 +221,16 @@ if os.getenv("suite") in ("guard","windows","candidate-edge","editor-fast","gnom
         fn(X,"XChangeWindowAttributes",I,P,U,U,P)(d,extra,1<<9,c.byref(attrs))
         fn(X,"XStoreName",I,P,U,S)(d,extra,name.encode())
         print(name,extra,flush=True)
+    if os.getenv("suite","").endswith(("candidate-window","candidate-files")):
+        # A compositor or system utility can own a screen-sized window
+        # with only a tiny visible island and no pointer input.
+        helper = X.XCreateSimpleWindow(d, root, 0, 0, 1280, 800, 0, 0, 0x237bdc)
+        X.XChangeWindowAttributes(d,helper,1<<9,c.byref(attrs))
+        shape = fn(c.CDLL("libXext.so.6"),"XShapeCombineRectangles",None,P,U,I,I,I,P,I,I,I)
+        area = (c.c_short*4)(1050,55,60,20)
+        shape(d,helper,0,0,0,area,1,0,0)
+        shape(d,helper,2,0,0,None,0,0,0)
+        print("Helper",helper,flush=True)
 
 fn(X, "XMapWindow", I, P, U)(d, w)
 fn(X, "XLowerWindow", I, P, U)(d, w)

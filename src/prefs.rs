@@ -65,6 +65,10 @@ pub struct Prefs {
     pub accent: u32,
     pub handles: u8,
     pub anchors: anchors::AnchorStyle,
+    pub pin_shadow: bool,
+    pub pin_shadow_color: u32,
+    pub pin_shadow_size: u32,
+    pub pin_shadow_opacity: u32,
     pub dim: u8,
     pub pointer: bool,
     pub auto_qr: bool,
@@ -101,6 +105,10 @@ impl Default for Prefs {
             accent: 0x2ed6b9,
             handles: 10,
             anchors: Default::default(),
+            pin_shadow: false,
+            pin_shadow_color: 0x2f99ff,
+            pin_shadow_size: 12,
+            pin_shadow_opacity: 45,
             dim: 51,
             pointer: false,
             auto_qr: true,
@@ -145,6 +153,12 @@ impl Prefs {
                 && self.dim <= 90
                 && self.anchors.valid(self.handles),
             "选区外观配置无效"
+        );
+        ensure!(
+            self.pin_shadow_color <= 0xffffff
+                && (4..=32).contains(&self.pin_shadow_size)
+                && (10..=100).contains(&self.pin_shadow_opacity),
+            "贴图外阴影颜色、大小或不透明度无效"
         );
         ensure!(
             self.color_template.len() <= 180 && !self.color_template.trim().is_empty(),
@@ -252,6 +266,44 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pin_shadow_preserves_legacy_settings_and_checks_bounds() {
+        let mut p: Prefs = serde_json::from_str(r#"{"handles":8,"copy_pin":true}"#).unwrap();
+        assert!(p.copy_pin && !p.pin_shadow);
+        assert_eq!(p.handles, 8);
+        assert_eq!(
+            (p.pin_shadow_color, p.pin_shadow_size, p.pin_shadow_opacity),
+            (0x2f99ff, 12, 45)
+        );
+        p.pin_shadow = true;
+        p.pin_shadow_color = 0x4500c0;
+        for (size, opacity) in [(4, 10), (32, 100)] {
+            p.pin_shadow_size = size;
+            p.pin_shadow_opacity = opacity;
+            let saved = serde_json::to_vec(&p).unwrap();
+            assert_eq!(
+                serde_json::from_slice::<Prefs>(&saved)
+                    .unwrap()
+                    .checked()
+                    .unwrap(),
+                p
+            );
+        }
+        for (size, opacity) in [(3, 45), (33, 45), (12, 9), (12, 101)] {
+            assert!(
+                Prefs {
+                    pin_shadow_size: size,
+                    pin_shadow_opacity: opacity,
+                    ..p.clone()
+                }
+                .checked()
+                .is_err()
+            );
+        }
+        p.pin_shadow_color = 0x1000000;
+        assert!(p.checked().is_err());
+    }
+
     #[test]
     fn preferences_handle_upgrades_and_corrupt_values() {
         let p: Prefs = serde_json::from_str(r#"{"pointer":true}"#).unwrap();

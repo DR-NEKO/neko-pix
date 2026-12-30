@@ -9,7 +9,8 @@ use x11rb::protocol::xproto::Rectangle;
 #[derive(Default)]
 pub(super) struct Outline {
     mask: Option<Alpha>,
-    last: Option<View>,
+    last: Option<(View, i32)>,
+    inset: Option<(i32, i32, i32)>,
     drawn: Option<Option<(View, u16)>>,
     strips: Vec<Rectangle>,
 }
@@ -114,20 +115,24 @@ impl Outline {
         view: View,
         full: bool,
         handle: u16,
-        composited: bool,
+        (composited, margin): (bool, i32),
     ) {
         // Pass-through owns the input shape until release. Restoring the
         // normal shape here would make the whole pin intercept clicks.
         if composited && handle > 0 {
             self.drawn = None;
+            self.inset = None;
             return;
         }
         let visible = view.visible();
         let desired = ((self.alpha() || visible != view.window) && !full).then_some((view, handle));
-        if self.drawn == Some(desired) {
+        // A padded pin must never consume input in its decorative margin,
+        // even when controls expand a tiny PNG to its full content area.
+        let inset = (margin > 0).then_some((margin, view.window.w, view.window.h));
+        if self.drawn == Some(desired) && self.inset == inset {
             return;
         }
-        if desired.is_some() && self.last != Some(view) {
+        if desired.is_some() && self.last != Some((view, margin)) {
             self.strips = if let Some(alpha) = &self.mask {
                 alpha.strips(view, if composited { 1 } else { 96 })
             } else {
@@ -138,7 +143,13 @@ impl Outline {
                     height: visible.h as u16,
                 }]
             };
-            self.last = Some(view);
+            if margin > 0 {
+                for strip in &mut self.strips {
+                    strip.x = strip.x.saturating_add(margin as i16);
+                    strip.y = strip.y.saturating_add(margin as i16);
+                }
+            }
+            self.last = Some((view, margin));
         }
         // Always leave the recovery button clickable even when a transparent
         // pin's visible pixels don't include its top-left corner.
@@ -151,9 +162,16 @@ impl Outline {
                 height: (handle as u32 * 32).div_ceil(40) as u16,
             });
         }
+        let content = [Rectangle {
+            x: margin as i16,
+            y: margin as i16,
+            width: view.window.w as u16,
+            height: view.window.h as u16,
+        }];
         let shape = desired
             .filter(|_| !self.strips.is_empty())
-            .map(|_| self.strips.as_slice());
+            .map(|_| self.strips.as_slice())
+            .or_else(|| inset.map(|_| content.as_slice()));
         if let Err(e) = desk.pin_shape(id, shape, composited) {
             log::debug!("贴图边缘回退到矩形  {e}");
             let _ = desk.pin_shape(id, None, composited);
@@ -162,6 +180,7 @@ impl Outline {
             self.strips.pop();
         }
         self.drawn = Some(desired);
+        self.inset = inset;
     }
 }
 #[cfg(test)]

@@ -5,10 +5,12 @@ pub mod hints;
 pub mod layout;
 pub mod live;
 pub mod paste;
+mod targets;
 use anyhow::{Context, Result, bail, ensure};
 use image::RgbaImage;
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
+pub(crate) use targets::HitRegions;
 use x11rb::connection::Connection;
 use x11rb::protocol::Event;
 use x11rb::protocol::shape::{ConnectionExt as _, SK, SO};
@@ -31,6 +33,8 @@ x11rb::atom_manager! {
         _NET_WM_STATE_HIDDEN,
         _NET_WM_WINDOW_TYPE,
         _NET_WM_WINDOW_TYPE_DESKTOP,
+        _NET_WM_WINDOW_OPACITY,
+        _GTK_FRAME_EXTENTS,
     }
 }
 
@@ -54,7 +58,7 @@ pub struct Desktop {
     atoms: Atoms,
 }
 
-type WindowRect = (Window, (i32, i32, u32, u32));
+type WindowRect = (Window, crate::document::Rect);
 
 impl Desktop {
     pub fn open() -> Result<Self> {
@@ -205,7 +209,7 @@ impl Desktop {
         })
     }
 
-    pub fn windows(&self) -> Vec<WindowRect> {
+    fn visible_windows(&self) -> Vec<WindowRect> {
         let Some(tree) = self
             .conn
             .query_tree(self.root())
@@ -235,6 +239,16 @@ impl Desktop {
                     id,
                     self.conn.get_geometry(id).ok()?,
                     self.conn
+                        .get_property(
+                            false,
+                            id,
+                            self.atoms._NET_WM_WINDOW_OPACITY,
+                            AtomEnum::CARDINAL,
+                            0,
+                            1,
+                        )
+                        .ok()?,
+                    self.conn
                         .get_property(false, id, self.atoms._NET_WM_PID, AtomEnum::CARDINAL, 0, 1)
                         .ok()?,
                     self.conn
@@ -252,24 +266,25 @@ impl Desktop {
             .collect();
         visible
             .into_iter()
-            .filter_map(|(id, geometry, pid, kind)| {
+            .filter_map(|(id, geometry, opacity, pid, kind)| {
                 let g = geometry.reply().ok()?;
                 let kind = kind.reply().ok().and_then(|p| p.value32()?.next());
                 if g.width <= 1
                     || g.height <= 1
                     || kind == Some(self.atoms._NET_WM_WINDOW_TYPE_DESKTOP)
+                    || opacity.reply().ok().and_then(|p| p.value32()?.next()) == Some(0)
                     || self.owned_by_us(id, pid.reply().ok().and_then(|p| p.value32()?.next()))
                 {
                     return None;
                 }
-                let border = 2 * u32::from(g.border_width);
+                let border = 2 * i32::from(g.border_width);
                 Some((
                     id,
-                    (
+                    crate::document::Rect::new(
                         g.x.into(),
                         g.y.into(),
-                        u32::from(g.width) + border,
-                        u32::from(g.height) + border,
+                        i32::from(g.width) + border,
+                        i32::from(g.height) + border,
                     ),
                 ))
             })

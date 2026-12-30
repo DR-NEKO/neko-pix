@@ -33,6 +33,7 @@ impl Scope {
 pub struct Targets {
     pub paste: Option<crate::xdesktop::paste::Target>,
     pub windows: Vec<(u32, Rect)>,
+    regions: crate::xdesktop::HitRegions,
     pub screens: Vec<Rect>,
     pub scope: Scope,
     pub cycle: Vec<Rect>,
@@ -42,14 +43,11 @@ pub struct Targets {
 impl Targets {
     pub fn new(d: &crate::xdesktop::Desktop) -> Self {
         let screens = d.monitors();
-        let windows = d
-            .windows()
-            .into_iter()
-            .map(|(id, (x, y, w, h))| (id, Rect::new(x, y, w as i32, h as i32)))
-            .collect();
+        let (windows, regions) = d.capture_windows(&screens);
         Self {
             paste: d.return_target(),
             windows,
+            regions,
             screens,
             ..Default::default()
         }
@@ -61,10 +59,13 @@ impl Targets {
             .and_then(|r| r.intersect(area))
             .unwrap_or(area)
     }
-    pub fn top(&self, p: Pos, area: Rect) -> Rect {
+    fn window_at(&self, p: Pos) -> Option<&(u32, Rect)> {
         self.windows
             .iter()
-            .find(|(_, r)| r.contains(p))
+            .find(|(id, r)| r.contains(p) && self.regions.contains(*id, p))
+    }
+    pub fn top(&self, p: Pos, area: Rect) -> Rect {
+        self.window_at(p)
             .and_then(|(_, r)| r.intersect(area))
             .unwrap_or_else(|| self.monitor(p, area))
     }
@@ -95,7 +96,7 @@ impl Targets {
             self.last = Some(p);
             let top = self.top(p, area);
             let mut choices = Vec::new();
-            if let Some((id, _)) = self.windows.iter().find(|(_, r)| r.contains(p)) {
+            if let Some((id, _)) = self.window_at(p) {
                 choices.extend(
                     d.child_bounds(*id, p)
                         .into_iter()

@@ -16,7 +16,7 @@
 
 - **截图与标注**　贴着窗口边缘拖动就能调整范围。用箭头和编号说明步骤，用马赛克或实色遮挡隐私，也可以直接取色。
 - **贴图与选字**　把参考图悬在其他窗口上方，滚轮缩放，中键还原。静态贴图默认在本机识别文字，拖选后复制文字，单击后复制整图。
-- **长截图与录屏**　框选滚动区域，按 <kbd>L</kbd> 拼接长图，或按 <kbd>G</kbd> 录制操作。录制完成后可以裁剪、标注和导出。
+- **长截图与录屏**　框选滚动区域，按 <kbd>L</kbd> 拼接长图，在选区旁查看实时预览，或按 <kbd>G</kbd> 录制操作。录制完成后可以裁剪、标注和导出。
 
 ## 安装
 
@@ -24,15 +24,15 @@
 
 | 架构 | 适用设备 | 下载 |
 | --- | --- | --- |
-| amd64 | Intel / AMD 电脑，glibc ≥ 2.35 | [下载 amd64.deb](https://github.com/DR-NEKO/neko-pix/releases/download/v0.9.6/neko-pix_0.9.6_amd64.deb) |
-| arm64 | ARM64 主机及 Jetson Orin NX，glibc ≥ 2.39 | [下载 arm64.deb](https://github.com/DR-NEKO/neko-pix/releases/download/v0.9.6/neko-pix_0.9.6_arm64.deb) |
+| amd64 | Intel / AMD 电脑，glibc ≥ 2.35 | [下载 amd64.deb](https://github.com/DR-NEKO/neko-pix/releases/download/v0.9.7/neko-pix_0.9.7_amd64.deb) |
+| arm64 | ARM64 主机及 Jetson Orin NX，glibc ≥ 2.39 | [下载 arm64.deb](https://github.com/DR-NEKO/neko-pix/releases/download/v0.9.7/neko-pix_0.9.7_arm64.deb) |
 
-[预览版 v0.9.6](https://github.com/DR-NEKO/neko-pix/releases/tag/v0.9.6) · [SHA-256 校验清单](https://github.com/DR-NEKO/neko-pix/releases/download/v0.9.6/neko-pix-0.9.6.sha256) · [所有版本](https://github.com/DR-NEKO/neko-pix/releases)
+[预览版 v0.9.7](https://github.com/DR-NEKO/neko-pix/releases/tag/v0.9.7) · [SHA-256 校验清单](https://github.com/DR-NEKO/neko-pix/releases/download/v0.9.7/neko-pix-0.9.7.sha256) · [所有版本](https://github.com/DR-NEKO/neko-pix/releases)
 
 在下载目录运行以下命令。升级前请保存需要保留的贴图，结束录制，并用 `neko-pix quit` 退出旧版后台进程。
 
 ```bash
-sudo apt install "./neko-pix_0.9.6_$(dpkg --print-architecture).deb"
+sudo apt install "./neko-pix_0.9.7_$(dpkg --print-architecture).deb"
 neko-pix
 ```
 

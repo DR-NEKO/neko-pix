@@ -176,6 +176,9 @@ impl Review {
 }
 impl Bar {
     pub(super) fn review_open(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(side) = &self.side {
+            side.hide(cx);
+        }
         self.review = Some(Default::default());
         let desk = &cx.global::<Core>().desktop;
         let screen = desk.work_area();

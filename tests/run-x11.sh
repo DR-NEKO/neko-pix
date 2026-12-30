@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 binary=${1:-target/release/neko-pix}
 if (($#));then shift;fi
-if (($#==0)); then set -- smoke home-quick editor precision editor-fast candidate-edge handles size-tag hover-quick styles styles-small pin-key key-conflict keys-local tool-icons save save-options countdown pins pin-menu pin-flow pin-mouse pin-repeat pin-switch pin-smooth pin-confidence pin-zoom auto-ocr auto-ocr-guard clipboard-formats clipboard-out library privacy cards watermark prefs tray small hidpi retina codes ocr inline scroll scrollx guard redact studio media full movie recover private-movie cancel-export cutout windows frame frame-adjust routes collage collage-edit collage-small formula motion motion-demo launcher launcher-drop workflow workflow-retry workflow-settings live hints drag paste desktop print-fallback;fi
+if (($#==0)); then set -- smoke home-quick editor precision editor-fast candidate-edge candidate-window handles size-tag hover-quick styles styles-small pin-key key-conflict keys-local tool-icons save save-options countdown pins pin-menu pin-flow pin-mouse pin-repeat pin-switch pin-smooth pin-confidence pin-zoom auto-ocr auto-ocr-guard clipboard-formats clipboard-out library privacy cards watermark prefs tray small hidpi retina codes ocr inline scroll scrollx scroll-preview guard redact studio media full movie recover private-movie cancel-export cutout windows frame frame-adjust routes collage collage-edit collage-small formula motion motion-demo launcher launcher-drop workflow workflow-retry workflow-settings live hints drag paste desktop print-fallback;fi
 failed=()
 for name in "$@";do
     echo "=== $name ==="

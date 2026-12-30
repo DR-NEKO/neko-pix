@@ -6,6 +6,7 @@ mod motion;
 mod outline;
 mod reduction;
 pub mod session;
+mod shadow;
 mod stream;
 mod viewport;
 use crate::{
@@ -71,7 +72,8 @@ pub fn prepare_capture(cx: &mut App) -> bool {
     for pin in session::all(cx) {
         if pin.read(cx).is_ok_and(|p| {
             !p.hidden
-                && (p.probe.found
+                && (p.margin != 0
+                    || p.probe.found
                     || p.reading.active()
                     || (p.hovered
                         && (!p.status.is_empty() || p.live.is_some() || p.movie.is_some())))
@@ -90,6 +92,7 @@ pub struct Pin {
     probe: crate::codes_view::Probe,
     outline: outline::Outline,
     composited: bool,
+    margin: i32,
     pub doc: Document,
     pub preview: Arc<RenderImage>,
     focus: FocusHandle,
@@ -195,6 +198,8 @@ fn launch(
         sw as f32 / f32::from(screen.bounds().size.width).max(1.)
     });
     let (_, r) = initial_bounds(scale);
+    let composited = d.composited();
+    let r = shadow::expand(r, shadow::margin(cx.global::<Prefs>(), composited, scale));
     let mut opts = options(
         at(
             r.x as f32 / scale,
@@ -204,7 +209,6 @@ fn launch(
         ),
         false,
     );
-    let composited = d.composited();
     if composited {
         opts.window_background = WindowBackgroundAppearance::Transparent
     }
@@ -275,6 +279,7 @@ fn launch(
                 movie,
                 outline,
                 composited,
+                margin: shadow::margin(cx.global::<Prefs>(), composited, ui_scale),
                 probe: Default::default(),
                 reading: Default::default(),
                 preview,
@@ -336,7 +341,7 @@ impl Pin {
         let d = &cx.global::<Core>().desktop;
         let (x, y) = self.last_position;
         let (_, w, h) = self.size_for(self.zoom, d.size());
-        d.position(self.id, x, y, w, h);
+        self.place_content(d, Rect::new(x, y, w as i32, h as i32));
         d.above(self.id, self.above && !self.printing);
         self.placed = true;
     }
@@ -358,7 +363,7 @@ impl Pin {
         let d = &cx.global::<Core>().desktop;
         if !show
             && self.placed
-            && let Some(r) = d.bounds(self.id)
+            && let Some(r) = self.content_bounds(d)
         {
             self.last_position = (r.x, r.y);
         }
@@ -404,7 +409,7 @@ impl Pin {
         );
         self.last_position = (x, y);
         if !self.hidden {
-            desk.position(self.id, x, y, w, h)
+            self.place_content(desk, Rect::new(x, y, w as i32, h as i32))
         }
         cx.notify()
     }
@@ -413,7 +418,7 @@ impl Pin {
         let (_, w, h) = self.size_for(factor, desk.size());
         let r = self
             .placed
-            .then(|| desk.bounds(self.id))
+            .then(|| self.content_bounds(desk))
             .flatten()
             .unwrap_or_else(|| {
                 let (_, old_w, old_h) = self.size_for(self.zoom, desk.size());
@@ -486,7 +491,7 @@ impl Pin {
         let next = View::new(src, zoom, (width as i32, height as i32), self.center);
         let (position, center) =
             self.viewport(win)
-                .anchor(next, viewport::native(at, win), desk.pointer(), screen);
+                .anchor(next, self.local_pixel(at, win), desk.pointer(), screen);
         self.center = center;
         self.thumbnail = None;
         self.move_to(position, zoom, cx);
@@ -595,10 +600,8 @@ impl Pin {
                 self.reframe(1., cx)
             }
             "duplicate" => {
-                let pos = cx
-                    .global::<Core>()
-                    .desktop
-                    .bounds(id)
+                let pos = self
+                    .content_bounds(&cx.global::<Core>().desktop)
                     .map(|r| (r.x + 26, r.y + 26));
                 let mut instance = self.doc.clone();
                 instance.meta.family = crate::document::unique_id();
@@ -639,7 +642,7 @@ impl Pin {
             "through" => {
                 let d = &cx.global::<Core>().desktop;
                 let sf = win.scale_factor();
-                match d.pass_except_handle(id, (40. * sf) as u16, (32. * sf) as u16) {
+                match self.pass_input(d, sf) {
                     Ok(()) => {
                         self.pass = true;
                         self.drag = None;
@@ -698,7 +701,7 @@ impl Pin {
         cx.notify()
     }
     fn drag_to(&mut self, at: Point<Pixels>, win: &Window, cx: &mut Context<Self>) {
-        let now = viewport::native(at, win);
+        let now = self.local_pixel(at, win);
         match self.drag {
             None => self.text_drag(at, win, cx),
             Some(Drag::Pan((x, y), view)) => {
@@ -734,8 +737,8 @@ impl Pin {
                 let sf = win.scale_factor();
                 desk.position(
                     self.id,
-                    position.0,
-                    position.1,
+                    position.0 - self.margin,
+                    position.1 - self.margin,
                     (f32::from(size.width) * sf).round() as u32,
                     (f32::from(size.height) * sf).round() as u32,
                 );
@@ -747,7 +750,7 @@ impl Pin {
         self.drag_to(e.position, win, cx);
         let tap = match self.drag.take() {
             Some(Drag::Window { previous, .. }) => previous.is_none(),
-            Some(Drag::Pan(start, _)) => viewport::native(e.position, win) == start,
+            Some(Drag::Pan(start, _)) => self.local_pixel(e.position, win) == start,
             None => false,
         };
         self.end_text(cx);
@@ -817,6 +820,7 @@ impl Pin {
 
 impl Render for Pin {
     fn render(&mut self, win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_shadow(win, cx);
         self.schedule_text(cx);
         let text_cursor = self.text_hit(win.mouse_position(), win);
         if self.live.is_none()
@@ -832,7 +836,7 @@ impl Render for Pin {
                 cx,
             );
         }
-        let sz = win.viewport_size();
+        let sz = self.content_size(win);
         let scale = win.scale_factor();
         let view = self.viewport(win);
         let reduced = if self.hidden {
@@ -865,7 +869,7 @@ impl Render for Pin {
             view,
             full,
             if self.pass { (scale * 40.) as u16 } else { 0 },
-            self.composited,
+            (self.composited, self.margin),
         );
         let transparent = self.outline.alpha() || view.visible() != view.window;
         let mut root = div()
@@ -911,7 +915,7 @@ impl Render for Pin {
                         MouseButton::Left,
                         cx.listener(|s, e: &MouseDownEvent, w, cx| {
                             let view = s.viewport(w);
-                            let pan = view.pannable() && !Self::edge(e.position, w.viewport_size());
+                            let pan = view.pannable() && !s.on_edge(e.position, w);
                             s.status.clear();
                             if !s.pass && s.text_down(e, w, cx) {
                                 s.last_tap = None;
@@ -921,7 +925,7 @@ impl Render for Pin {
                                 s.last_tap = None;
                             }
                             if !s.locked && !s.pass {
-                                let start = viewport::native(e.position, w);
+                                let start = s.local_pixel(e.position, w);
                                 s.drag = Some(if pan {
                                     Drag::Pan(start, view)
                                 } else {
@@ -957,7 +961,7 @@ impl Render for Pin {
         // A static pin stays unobstructed, including when hovered or
         // waiting for OCR. Its commands live in the context menu.
         if capturing {
-            return root;
+            return self.framed(root, view, scale, cx);
         }
         if self.pass {
             root = root.child(
@@ -1038,7 +1042,7 @@ impl Render for Pin {
                     .on_click(cx.listener(|s, _, w, cx| s.run("scan", w, cx))),
             )
         }
-        root
+        self.framed(root, view, scale, cx)
     }
 }
 

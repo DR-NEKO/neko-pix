@@ -112,11 +112,11 @@ pub fn recover(cx: &mut App) {
     for pin in all(cx) {
         if let Ok(p) = pin.read(cx)
             && !p.hidden
-            && let Some(rect) = desktop.bounds(p.id)
+            && let Some(rect) = p.content_bounds(desktop)
         {
             let new = fit(rect, &screens, size);
             if new != rect {
-                desktop.position(p.id, new.x, new.y, new.w as u32, new.h as u32)
+                p.place_content(desktop, new)
             }
         }
     }
@@ -173,8 +173,7 @@ fn save(dir: &Path, cx: &App) -> Result<()> {
         let pos = if p.hidden {
             p.last_position
         } else {
-            desktop
-                .bounds(p.id)
+            p.content_bounds(desktop)
                 .map(|r| (r.x, r.y))
                 .unwrap_or(p.last_position)
         };

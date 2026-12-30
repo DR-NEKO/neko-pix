@@ -3,9 +3,10 @@ use crate::prefs::anchors::{AnchorStyle, Shape};
 
 pub(super) const FILL: usize = crate::workflow::FIELD + crate::workflow::COUNT * 2;
 pub(super) const OUTLINE: usize = FILL + 1;
+pub(super) const SHADOW: usize = OUTLINE + 1;
 
 pub(super) fn observe(fields: &Fields, cx: &mut Context<Preferences>) {
-    for slot in [FILL, OUTLINE] {
+    for slot in [FILL, OUTLINE, SHADOW] {
         cx.observe(&fields.0[slot], |_, _, cx| cx.notify()).detach();
     }
 }
@@ -58,7 +59,7 @@ fn preview(style: AnchorStyle, size: u8, accent: u32) -> Div {
 }
 
 impl Preferences {
-    fn anchor_color(&self, label: &'static str, field: usize, cx: &Context<Self>) -> Div {
+    pub(super) fn color_row(&self, label: &'static str, field: usize, cx: &Context<Self>) -> Div {
         let color = parse(&self.fields.text(field, cx));
         let mut line = row().w_full().gap(px(7.)).child(label).child(spacer());
         for (i, value) in [
@@ -251,9 +252,9 @@ impl Preferences {
                     .child(preview(style, size, self.draft.accent))
                     .child(details),
             )
-            .child(self.anchor_color("填充色", FILL, cx))
+            .child(self.color_row("填充色", FILL, cx))
             .child(outline)
-            .child(self.anchor_color("描边色", OUTLINE, cx))
+            .child(self.color_row("描边色", OUTLINE, cx))
     }
 }
 
