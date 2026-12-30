@@ -37,6 +37,7 @@ const EDITOR: &[Action] = &[
     ("refresh", "刷新底图", "f5"),
     ("watermark", "添加水印", "shift-w"),
     ("swatch", "生成色卡", "alt-space"),
+    ("pick-color", "取色器", "f2"),
 ];
 const PIN: &[Action] = &[
     ("pen", "编辑贴图", "space"),
@@ -254,6 +255,7 @@ pub fn migrate(map: &mut Map) {
         (
             Scope::Editor,
             &[
+                "pick-color",
                 "cutout",
                 "beauty",
                 "position",
@@ -330,6 +332,7 @@ pub const OUTPUTS: &[OutputSpec] = &[
     ("watermark", "droplet", "水印", "Shift+W"),
     ("cutout", "lasso", "自由选区", "Shift+X"),
     ("live", "live", "窗口贴图", "Alt+W"),
+    ("pick-color", "eyedropper", "取色器", "F2"),
 ];
 pub fn default_outputs() -> Vec<String> {
     OUTPUTS[..9].iter().map(|item| item.0.to_owned()).collect()
@@ -435,6 +438,11 @@ mod tests {
         p.shortcuts.insert("editor.rect".into(), "shift-b".into());
         super::migrate(&mut p.shortcuts);
         assert_eq!(p.shortcuts["editor.beauty"], "");
+        super::check(&p.shortcuts).unwrap();
+        p.shortcuts.clear();
+        p.shortcuts.insert("editor.rect".into(), "f2".into());
+        super::migrate(&mut p.shortcuts);
+        assert_eq!(p.shortcuts["editor.pick-color"], "");
         super::check(&p.shortcuts).unwrap();
         p.shortcuts.clear();
         p.shortcuts.insert("editor.beauty".into(), "ctrl-p".into());

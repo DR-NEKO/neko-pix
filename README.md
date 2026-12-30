@@ -14,7 +14,8 @@
 
 ![在 GNOME 桌面框选图表，使用箭头标注数据并从图标工具栏选择操作](docs/screenshots/v96/capture.png)
 
-- **截图与标注**　贴着窗口边缘拖动就能调整范围。拖动图标[自定义工具栏](docs/0.9.9-拖动排序.md)。用箭头和编号说明步骤，用马赛克或实色遮挡隐私，也可以直接取色。
+- **截图与标注**　贴着窗口边缘拖动就能调整范围。拖动图标[自定义工具栏](docs/0.9.9-拖动排序.md)。用箭头和编号说明步骤，用马赛克或实色遮挡隐私。
+- **[屏幕取色](docs/0.9.10-屏幕取色.md)**　点击主面板的吸管，或截图时按 <kbd>F2</kbd>。滚轮切换 HEX、RGB、HSL 等格式，单击复制色值。
 - **贴图与选字**　把参考图悬在其他窗口上方，滚轮缩放，中键还原。静态贴图默认在本机识别文字，拖选后复制文字，单击后复制整图。
 - **长截图与录屏**　框选滚动区域，按 <kbd>L</kbd> 拼接长图，在选区旁查看实时预览，或按 <kbd>G</kbd> 录制操作。录制完成后可以裁剪、标注和导出。
 
@@ -24,15 +25,15 @@
 
 | 架构 | 适用设备 | 下载 |
 | --- | --- | --- |
-| amd64 | Intel / AMD 电脑，glibc ≥ 2.35 | [下载 amd64.deb](https://github.com/DR-NEKO/neko-pix/releases/download/v0.9.9/neko-pix_0.9.9_amd64.deb) |
-| arm64 | ARM64 主机及 Jetson Orin NX，glibc ≥ 2.39 | [下载 arm64.deb](https://github.com/DR-NEKO/neko-pix/releases/download/v0.9.9/neko-pix_0.9.9_arm64.deb) |
+| amd64 | Intel / AMD 电脑，glibc ≥ 2.35 | [下载 amd64.deb](https://github.com/DR-NEKO/neko-pix/releases/download/v0.9.10/neko-pix_0.9.10_amd64.deb) |
+| arm64 | ARM64 主机及 Jetson Orin NX，glibc ≥ 2.39 | [下载 arm64.deb](https://github.com/DR-NEKO/neko-pix/releases/download/v0.9.10/neko-pix_0.9.10_arm64.deb) |
 
-[预览版 v0.9.9](https://github.com/DR-NEKO/neko-pix/releases/tag/v0.9.9) · [SHA-256 校验清单](https://github.com/DR-NEKO/neko-pix/releases/download/v0.9.9/neko-pix-0.9.9.sha256) · [所有版本](https://github.com/DR-NEKO/neko-pix/releases)
+[预览版 v0.9.10](https://github.com/DR-NEKO/neko-pix/releases/tag/v0.9.10) · [SHA-256 校验清单](https://github.com/DR-NEKO/neko-pix/releases/download/v0.9.10/neko-pix-0.9.10.sha256) · [所有版本](https://github.com/DR-NEKO/neko-pix/releases)
 
 在下载目录运行以下命令。升级前请保存需要保留的贴图，结束录制，并用 `neko-pix quit` 退出旧版后台进程。
 
 ```bash
-sudo apt install "./neko-pix_0.9.9_$(dpkg --print-architecture).deb"
+sudo apt install "./neko-pix_0.9.10_$(dpkg --print-architecture).deb"
 neko-pix
 ```
 

@@ -306,6 +306,9 @@ impl Home {
             match key {
                 "escape" => win.remove_window(),
                 "enter" => self.send(Request::Custom(self.shot), cx),
+                "f2" if event.keystroke.modifiers == Modifiers::default() => {
+                    self.send(Request::Custom(crate::Capture::color_picker()), cx)
+                }
                 "b" if event.keystroke.modifiers.control => {
                     self.send(Request::Launcher(crate::launcher::Action::Toggle), cx)
                 }
@@ -357,6 +360,17 @@ impl Home {
             .child(brand)
             .when(!editing, |d| {
                 d.child(
+                    action("pick-color", "eyedropper", "取色", false)
+                        .on_hover(Self::hint(
+                            "屏幕取色  ·  F2  ·  滚轮或 Tab 切换格式，单击复制",
+                            cx,
+                        ))
+                        .bg(ui::tone(PAPER))
+                        .on_click(cx.listener(|s, _, _, cx| {
+                            s.send(Request::Custom(crate::Capture::color_picker()), cx)
+                        })),
+                )
+                .child(
                     action("settings", "settings", "", false)
                         .on_hover(Self::hint("偏好设置  ·  Ctrl+,", cx))
                         .bg(ui::tone(PAPER))

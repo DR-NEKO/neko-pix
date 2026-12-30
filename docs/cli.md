@@ -23,6 +23,10 @@ neko-pix capture --screen
 neko-pix capture --last
 ```
 
+## 屏幕取色
+
+用 `neko-pix pick-color` 直接启动[取色器](0.9.10-屏幕取色.md)。可将此命令绑定到 GNOME 自定义快捷键。滚轮或 Tab 切换格式，左键复制到剪贴板，右键取消。
+
 ## 贴图与文件
 
 ```bash

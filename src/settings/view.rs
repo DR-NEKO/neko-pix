@@ -467,29 +467,76 @@ impl Preferences {
                 })),
             )
         }
-        let mut formats = line("取色格式");
-        for f in crate::color::FORMATS {
-            formats = formats.child(
-                chip(f.name(), "", f.name(), self.draft.color_format == f).on_click(cx.listener(
-                    move |s, _, _, cx| {
-                        s.draft.color_format = f;
-                        cx.notify()
-                    },
-                )),
-            )
-        }
         vec![
             section("界面").child(theme),
             self.anchor_settings(cx),
             section("选框").child(accents).child(dim),
-            section("取色器")
-                .child(formats)
-                .child(row().child(self.fields.field(8, "自定义模板")))
-                .child(muted(
-                    "支持 {hex}  {r}  {g}  {b}  {x}  {y}。按住 Alt 滚轮切换格式。",
-                )),
+            self.color_picker(cx),
             self.pin_shadow_settings(cx),
         ]
+    }
+    fn color_picker(&self, cx: &Context<Self>) -> Div {
+        use crate::color::{FORMATS, Format};
+        let current = self.draft.color_format;
+        let capture = self.fields.text(0, cx);
+        let picker = Scope::Editor.binding("pick-color", "f2", &self.draft.shortcuts);
+        let start = if picker.is_empty() {
+            "在主面板点击「取色」".into()
+        } else if capture.is_empty() {
+            format!("截图时按 {}", home::readable(&picker))
+        } else {
+            format!("按 {capture} 后按 {}", home::readable(&picker))
+        };
+        let mut formats = div().flex().flex_col().gap(px(3.));
+        for group in FORMATS.chunks(5) {
+            let mut line = row().w_full().gap(px(4.));
+            for &f in group {
+                line = line.child(
+                    chip(f.name(), "", f.name(), current == f)
+                        .flex_1()
+                        .on_click(cx.listener(move |s, _, _, cx| {
+                            s.draft.color_format = f;
+                            cx.notify();
+                        })),
+                );
+            }
+            formats = formats.child(line);
+        }
+        let [_, r, g, b] = self.draft.accent.to_be_bytes();
+        let template = self.fields.text(8, cx);
+        let example = current.value([r, g, b], (320, 180), &template);
+        let preview = row()
+            .w_full()
+            .gap(px(9.))
+            .p(px(9.))
+            .rounded(px(7.))
+            .bg(tone(HOVER))
+            .child(muted("复制预览"))
+            .child(
+                div()
+                    .flex_none()
+                    .size(px(16.))
+                    .rounded(px(4.))
+                    .bg(rgb(self.draft.accent)),
+            )
+            .child(div().flex_1().min_w_0().truncate().child(example));
+        section("取色器")
+            .child(muted(format!("{start}，滚轮或 Tab 切换格式，单击复制。")))
+            .child(formats)
+            .child(preview)
+            .when(current == Format::Rgba, |d| {
+                d.child(muted("屏幕像素已合成，透明通道固定为 1。"))
+            })
+            .when(current == Format::Cmyk, |d| {
+                d.child(muted("CMYK 为近似值，未使用印刷色彩配置。"))
+            })
+            .when(
+                current == Format::Custom || template.trim().is_empty() || template.len() > 180,
+                |d| {
+                    d.child(row().child(self.fields.field(8, "自定义模板")))
+                        .child(muted("可用 {hex}  {hex_lower}  {r}  {g}  {b}  {x}  {y}"))
+                },
+            )
     }
     fn backup(&self, cx: &Context<Self>) -> Vec<Div> {
         let mut buttons = row().gap(px(8.));

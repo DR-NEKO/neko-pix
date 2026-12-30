@@ -6,7 +6,7 @@ pub(super) const OUTLINE: usize = FILL + 1;
 pub(super) const SHADOW: usize = OUTLINE + 1;
 
 pub(super) fn observe(fields: &Fields, cx: &mut Context<Preferences>) {
-    for slot in [FILL, OUTLINE, SHADOW] {
+    for slot in [FILL, OUTLINE, SHADOW, 8] {
         cx.observe(&fields.0[slot], |_, _, cx| cx.notify()).detach();
     }
 }

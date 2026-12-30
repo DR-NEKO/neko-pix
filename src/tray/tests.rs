@@ -16,6 +16,31 @@ fn transparent_padding_and_network_argb_work_for_non_square_assets() {
 }
 
 #[test]
+fn pick_color_hides_the_tray_and_never_samples_the_cursor() {
+    let (events, rx) = async_channel::bounded(1);
+    let mut tray = Indicator {
+        events,
+        state: Recording::Idle,
+    };
+    for entry in tray.menu() {
+        if let MenuItem::Standard(item) = entry
+            && item.label == "屏幕取色"
+        {
+            (item.activate)(&mut tray);
+        }
+    }
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(Command::Custom(Capture {
+            pick_color: true,
+            gesture: true,
+            pointer: Some(false),
+            ..
+        }))
+    ));
+}
+
+#[test]
 fn active_recordings_only_offer_applicable_controls() {
     use Recording::*;
     let (events, rx) = async_channel::bounded(8);

@@ -84,6 +84,12 @@ enum Drag {
 struct LastStyles(std::collections::HashMap<Tool, Style>);
 impl Global for LastStyles {}
 
+#[derive(Clone, Copy)]
+enum Picker {
+    Ink(Ink),
+    Clipboard,
+}
+
 pub struct Editor {
     returning: bool,
     focus: FocusHandle,
@@ -121,7 +127,8 @@ pub struct Editor {
     template: String,
     hover: HoverHint,
     hover_tool: Option<&'static str>,
-    picker: Option<Ink>,
+    picker: Option<Picker>,
+    nudge_origin: Option<Pos>,
     scale: f32,
     selected: Option<Rect>,
     edge_candidate: Option<Rect>,
@@ -347,7 +354,8 @@ fn launch(
     // Never present the unmarked base of an edited or masked document.
     let candidate = targets.current(pointer, area);
     let mut read_area = area;
-    let initial = if owner.is_none()
+    let initial = if !spec.pick_color
+        && owner.is_none()
         && selected.is_none()
         && cut.is_none()
         && !matches!(&source, Source::Ready(doc) if !doc.marks.is_empty())
@@ -443,7 +451,7 @@ fn launch(
             // Motion between the initial pointer query and mapping the editor
             // need not generate an event for this window. Reconcile it before
             // processing queued copy or pin keys, using the same frozen scene.
-            let current = if preview.is_some() {
+            let current = if preview.is_some() || spec.pick_color {
                 cx.global::<Core>().desktop.pointer()
             } else {
                 pointer
@@ -494,7 +502,8 @@ fn launch(
                 draft_ratio: None,
                 hover: HoverHint::default(),
                 hover_tool: None,
-                picker: None,
+                picker: spec.pick_color.then_some(Picker::Clipboard),
+                nudge_origin: None,
                 scale: 1.,
                 format: prefs.color_format,
                 template: prefs.color_template,
@@ -520,7 +529,7 @@ fn launch(
                 hidden: false,
                 notice: String::new(),
                 dirty: true,
-                magnify: false,
+                magnify: spec.pick_color,
             }
         })
     });

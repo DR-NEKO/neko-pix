@@ -66,6 +66,7 @@ const HELP: &str = concat!(
     "background  后台运行，保留托盘、快捷键与剪贴板\n",
     "capture     截图 [--delay 0..60] [--cursor | --no-cursor] [--private]\n",
     "                 [--screen | --last | --preset | --rect x,y,w,h]\n",
+    "pick-color  屏幕取色，滚轮或 Tab 切换格式，单击复制色值\n",
     "record      录屏选项，或直接录制 --screen | --rect x,y,w,h [--fps 30] [--delay 3]\n",
     "            [--no-cursor] [--system] [--mic] [--edit] [--private] [--setup]\n",
     "            [--mic-source ID] [--system-source ID] [--encoder auto|cpu|jetson]\n",
@@ -145,6 +146,18 @@ struct Capture {
     repeat: bool,
     preset: bool,
     screen: bool,
+    #[serde(default)]
+    pub pick_color: bool,
+}
+impl Capture {
+    fn color_picker() -> Self {
+        // Never sample the cursor, even when it is enabled for screenshots.
+        Self {
+            pick_color: true,
+            pointer: Some(false),
+            ..Self::default()
+        }
+    }
 }
 #[derive(Serialize, Deserialize)]
 struct Settings {
@@ -584,6 +597,7 @@ fn parse(args: &[String]) -> Result<Option<Command>> {
         }
         "capture" if args.len() <= 1 => Command::Capture,
         "capture" => return parse_capture(&args[1..]).map(|spec| Some(Command::Custom(spec))),
+        "pick-color" => Command::Custom(Capture::color_picker()),
         "restore" => Command::Restore,
         "files" | "pin" if args.len() > 2 || (args[0] == "files" && args.len() == 2) => {
             let files = args[1..]

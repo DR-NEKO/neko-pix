@@ -8,14 +8,22 @@ pub enum Format {
     Rgb,
     Hsl,
     Hsv,
+    Rgba,
+    Cmyk,
+    HexLower,
+    Hex0x,
     Point,
     Custom,
 }
-pub const FORMATS: [Format; 6] = [
+pub const FORMATS: [Format; 10] = [
     Format::Hex,
     Format::Rgb,
     Format::Hsl,
     Format::Hsv,
+    Format::Rgba,
+    Format::Cmyk,
+    Format::HexLower,
+    Format::Hex0x,
     Format::Point,
     Format::Custom,
 ];
@@ -30,6 +38,10 @@ impl Format {
             Self::Rgb => "RGB",
             Self::Hsl => "HSL",
             Self::Hsv => "HSV",
+            Self::Rgba => "RGBA",
+            Self::Cmyk => "CMYK",
+            Self::HexLower => "hex",
+            Self::Hex0x => "0x",
             Self::Point => "坐标",
             Self::Custom => "模板",
         }
@@ -38,10 +50,23 @@ impl Format {
         let [r, g, b] = rgb;
         match self {
             Self::Hex => format!("#{r:02X}{g:02X}{b:02X}"),
+            Self::HexLower => format!("#{r:02x}{g:02x}{b:02x}"),
+            Self::Hex0x => format!("0x{r:02X}{g:02X}{b:02X}"),
             Self::Rgb => format!("rgb({r}, {g}, {b})"),
+            // The desktop is composited. The sampled pixel is opaque.
+            Self::Rgba => format!("rgba({r}, {g}, {b}, 1)"),
+            Self::Cmyk => {
+                // Generic approximation without a printer profile.
+                let max = u32::from(r.max(g).max(b));
+                let [c, m, y] =
+                    rgb.map(|channel| ((max - u32::from(channel)) * 100 + max / 2) / max.max(1));
+                let k = ((255 - max) * 100 + 127) / 255;
+                format!("cmyk({c}%, {m}%, {y}%, {k}%)")
+            }
             Self::Point => format!("{x}, {y}"),
             Self::Custom => template
                 .replace("{hex}", &format!("{r:02X}{g:02X}{b:02X}"))
+                .replace("{hex_lower}", &format!("{r:02x}{g:02x}{b:02x}"))
                 .replace("{r}", &r.to_string())
                 .replace("{g}", &g.to_string())
                 .replace("{b}", &b.to_string())
@@ -93,5 +118,38 @@ mod tests {
         assert_eq!(convert(Hsl, [255; 3]), "hsl(0, 0%, 100%)");
         assert_eq!(convert(Custom, [0, 255, 10]), "0x00FF0A @ 3/5");
         assert_eq!(Hex.step(-1), Custom);
+    }
+    #[test]
+    fn picker_formats_round_trip_and_cycle() {
+        use super::FORMATS;
+        for (i, fmt) in FORMATS.into_iter().enumerate() {
+            assert_eq!(Hex.step(i as i32), fmt);
+            assert_eq!(fmt.step(1).step(-1), fmt);
+            let serialized = serde_json::to_string(&fmt).unwrap();
+            assert_eq!(
+                serde_json::from_str::<super::Format>(&serialized).unwrap(),
+                fmt
+            );
+        }
+        assert_eq!(Custom.step(1), Hex);
+    }
+
+    #[test]
+    fn channel_order_padding_and_templates() {
+        let value =
+            |fmt: super::Format| fmt.value([7, 171, 240], (3, 5), "#{hex_lower} {r},{g},{b}");
+        assert_eq!(value(HexLower), "#07abf0");
+        assert_eq!(value(Hex0x), "0x07ABF0");
+        assert_eq!(value(Rgba), "rgba(7, 171, 240, 1)");
+        assert_eq!(value(Custom), "#07abf0 7,171,240");
+    }
+
+    #[test]
+    fn cmyk_handles_pure_black_and_rounds_channels() {
+        let cmyk = |rgb| Cmyk.value(rgb, (0, 0), "");
+        assert_eq!(cmyk([0; 3]), "cmyk(0%, 0%, 0%, 100%)");
+        assert_eq!(cmyk([255; 3]), "cmyk(0%, 0%, 0%, 0%)");
+        assert_eq!(cmyk([255, 0, 0]), "cmyk(0%, 100%, 100%, 0%)");
+        assert_eq!(cmyk([0, 64, 128]), "cmyk(100%, 50%, 0%, 50%)");
     }
 }

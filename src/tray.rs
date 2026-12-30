@@ -184,6 +184,7 @@ impl Tray for Indicator {
             Self::capture("区域截图", Capture::default()),
             Self::item("贴剪贴板内容", Command::Pin(None)),
             Self::item("录屏选项", Command::Record(crate::media::Request::studio())),
+            Self::capture("屏幕取色", Capture::color_picker()),
             Separator,
             Self::group(
                 "更多截图",

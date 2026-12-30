@@ -63,21 +63,21 @@ impl Editor {
         let (x, y) = self.pointer;
         let (mx, my) = v.pos((x, y));
         let (sx, sy, sw, sh) = self.monitor_at(v, self.pointer);
-        let left = if mx + 217. > sx + sw {
-            mx - 214.
+        let left = if mx + 267. > sx + sw {
+            mx - 265.
         } else {
             mx + 18.
         };
-        let top = if my + 199. > sy + sh {
-            my - 194.
+        let top = if my + 242. > sy + sh {
+            my - 240.
         } else {
             my + 18.
         };
         let mut lens = div()
             .absolute()
-            .left(px(left.clamp(sx + 2., (sx + sw - 197.).max(sx + 2.))))
-            .top(px(top.clamp(sy + 2., (sy + sh - 180.).max(sy + 2.))))
-            .w(px(195.))
+            .left(px(left.clamp(sx + 2., (sx + sw - 249.).max(sx + 2.))))
+            .top(px(top.clamp(sy + 2., (sy + sh - 222.).max(sy + 2.))))
+            .w(px(247.))
             .bg(rgb(0x152332))
             .rounded(px(10.))
             .overflow_hidden()
@@ -86,7 +86,7 @@ impl Editor {
             .shadow_lg();
         for dy in -4..=4 {
             let mut line = row();
-            for dx in -7..=7 {
+            for dx in -9..=9 {
                 let [r, g, b] = self.sample((x + dx, y + dy));
                 let color = u32::from_be_bytes([0, r, g, b]);
                 line = line.child(
@@ -97,7 +97,12 @@ impl Editor {
                         .border_color(rgba(0x16222b22))
                         .when(dx == 0 || dy == 0, |d| d.border_color(rgba(0x12bd9d66)))
                         .when(dx == 0 && dy == 0, |d| {
-                            d.border_2().border_color(rgb(0x00cca3))
+                            let luma = 299 * u32::from(r) + 587 * u32::from(g) + 114 * u32::from(b);
+                            d.border_2().border_color(rgb(if luma > 135_000 {
+                                0x0b1622
+                            } else {
+                                WHITE
+                            }))
                         }),
                 )
             }
@@ -133,8 +138,28 @@ impl Editor {
                 .text_size(px(11.))
                 .text_color(rgb(0xc1d3df))
                 .child(format!("{x}, {y}"))
-                .child(format!("{} · 滚轮切换", self.format.name())),
+                .child(format!("{} · 滚轮 / Tab", self.format.name())),
         )
+        .when_some(self.picker, |d, picker| {
+            d.child(
+                row()
+                    .border_t_1()
+                    .border_color(rgba(0xffffff22))
+                    .px(px(9.))
+                    .h(px(30.))
+                    .gap(px(6.))
+                    .text_size(px(12.))
+                    .text_color(rgb(0x98efd9))
+                    .child(icon("eyedropper", 0x98efd9, 14.))
+                    .child(match picker {
+                        Picker::Clipboard if self.format == Format::Point => "单击复制坐标",
+                        Picker::Clipboard => "单击复制色值",
+                        Picker::Ink(_) => "单击应用颜色",
+                    })
+                    .child(spacer())
+                    .child(div().text_color(rgb(0xc1d3df)).child("Esc 取消")),
+            )
+        })
     }
     fn bounds_overlay(&self, v: View, r: Rect, prefs: &Prefs) -> Div {
         let (x, y, w, h) = v.rect(r);
@@ -185,7 +210,7 @@ impl Editor {
     }
     fn size_tag(&self, v: View, r: Rect, cx: &Context<Self>) -> Div {
         let ((sx, sy), v, (x, y, w, h)) = self.selection_bounds(v, r);
-        let tag_width = if self.probe.found { 360. } else { 275. };
+        let tag_width = if self.probe.found { 390. } else { 306. };
         let mut left = x.clamp(6., (v.w - tag_width).max(6.));
         let mut top = if y >= 38. { y - 36. } else { y + 9. };
         if self.selected.is_some() && self.drag.is_none() && y >= 38. {
@@ -253,6 +278,21 @@ impl Editor {
                     .cursor_pointer()
                     .on_click(cx.listener(|s, _, win, cx| s.act("size", win, cx))),
             );
+            let prefs = cx.global::<Prefs>();
+            if self.recording.is_none() && !prefs.output_tools.iter().any(|id| id == "pick-color") {
+                let key =
+                    crate::shortcuts::Scope::Editor.title("pick-color", "F2", &prefs.shortcuts);
+                outer = outer.child(
+                    action("sample-pixel", "eyedropper", "", false)
+                        .on_hover(cx.listener(move |s, over: &bool, _, cx| {
+                            s.show_hint("取色器", key.clone(), *over, cx)
+                        }))
+                        .size(px(28.))
+                        .min_w_0()
+                        .occlude()
+                        .on_click(cx.listener(|s, _, w, cx| s.act("pick-color", w, cx))),
+                );
+            }
             if self.probe.found {
                 outer = outer.child(
                     action("inspect", "scan", "", true)
@@ -337,7 +377,7 @@ impl Render for Editor {
                 layer(x, y, w, h).child(img(patch.clone()).size_full().object_fit(ObjectFit::Fill)),
             );
         }
-        if !waiting {
+        if !waiting && self.picker.is_none() {
             canvas = canvas.child(self.bounds_overlay(v, r, cx.global::<Prefs>()));
         }
         let mut root = div()
@@ -378,7 +418,9 @@ impl Render for Editor {
                     .on_mouse_down(
                         MouseButton::Middle,
                         cx.listener(|s, _, w, cx| {
-                            s.act(cx.global::<Prefs>().middle.command(), w, cx)
+                            if s.picker.is_none() {
+                                s.act(cx.global::<Prefs>().middle.command(), w, cx)
+                            }
                         }),
                     )
                     .on_scroll(cx.listener(Self::scroll))

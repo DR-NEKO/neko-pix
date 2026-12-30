@@ -28,13 +28,14 @@ pub enum Entry {
     Collage,
     Formula,
     Qr,
+    PickColor,
     One,
     Two,
     Three,
     Four,
 }
 impl Entry {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::Area,
         Self::Clipboard,
         Self::Movie,
@@ -48,6 +49,7 @@ impl Entry {
         Self::Collage,
         Self::Formula,
         Self::Qr,
+        Self::PickColor,
         Self::One,
         Self::Two,
         Self::Three,
@@ -68,6 +70,7 @@ impl Entry {
             Self::Collage => ("combine", "拼图"),
             Self::Formula => ("formula", "公式"),
             Self::Qr => ("qr", "二维码"),
+            Self::PickColor => ("eyedropper", "取色"),
             Self::One => ("play", "动作1"),
             Self::Two => ("play", "动作2"),
             Self::Three => ("play", "动作3"),
@@ -118,6 +121,7 @@ impl Entry {
             Self::Collage => Command::Collage(Vec::new()),
             Self::Formula => Command::Formula(None),
             Self::Qr => Command::Qr,
+            Self::PickColor => Command::Custom(Capture::color_picker()),
             Self::One | Self::Two | Self::Three | Self::Four => {
                 Command::Workflow(crate::workflow::Request::slot(self.profile().unwrap()))
             }
@@ -542,5 +546,24 @@ mod tests {
         let mut c = Config::default();
         c.assign(1, Entry::Area);
         assert_eq!(c.entries, [Entry::Clipboard, Entry::Area, Entry::Movie]);
+    }
+    #[test]
+    fn color_picker_command_matches_cli_and_survives_ipc() {
+        let cmd = crate::parse(&["pick-color".into()]).unwrap().unwrap();
+        let bytes = serde_json::to_vec(&cmd).unwrap();
+        assert_eq!(
+            bytes,
+            serde_json::to_vec(&Entry::PickColor.command()).unwrap()
+        );
+        assert!(matches!(
+            serde_json::from_slice(&bytes).unwrap(),
+            super::Command::Custom(super::Capture {
+                pick_color: true,
+                pointer: Some(false),
+                ..
+            })
+        ));
+        assert!(crate::parse(&["pick-color".into(), "--cursor".into()]).is_err());
+        assert_eq!(Entry::PickColor.profile(), None);
     }
 }

@@ -466,7 +466,8 @@ impl Editor {
     fn start_picker(&mut self, target: Ink, w: &mut Window, cx: &mut Context<Self>) {
         self.close_panel(w, cx);
         self.notice.clear();
-        self.picker = Some(target);
+        self.picker = Some(Picker::Ink(target));
+        self.nudge_origin = None;
         self.pointer = self.view(w).to_source(w.mouse_position());
         self.magnify = true;
         cx.notify();

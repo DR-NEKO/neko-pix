@@ -218,11 +218,16 @@ impl Editor {
         self.notice.clear();
         self.hover.clear();
         let p = self.view(win).to_source(e.position);
-        self.update_candidate_pointer(p);
-        if let Some(ink) = self.picker {
-            self.sample_ink(ink, cx);
+        if let Some(picker) = self.picker {
+            // A click with a stationary mouse confirms the pixel shown in
+            // the lens, including any arrow-key corrections.
+            if self.nudge_origin.take() != Some(p) {
+                self.pointer = p;
+            }
+            self.confirm_picker(picker, win, cx);
             return;
         }
+        self.update_candidate_pointer(p);
         self.before_drag = self.selected;
         self.before_candidate = self.selected.is_none().then(|| self.candidate());
         self.on_release = None;
@@ -351,6 +356,18 @@ impl Editor {
         if self.preview.is_some() && self.pointer != self.view(win).to_source(e.position) {
             self.interactive = true;
             cx.notify();
+        }
+        if self.picker.is_some() {
+            let at = self.view(win).to_source(e.position);
+            if self.nudge_origin == Some(at) {
+                return;
+            }
+            self.nudge_origin = None;
+            if at != self.pointer {
+                self.pointer = at;
+                cx.notify();
+            }
+            return;
         }
         let was_magnified = self.magnify;
         let previous = self.selected.is_none().then(|| self.candidate());
@@ -521,7 +538,8 @@ impl Editor {
         }
         let step = if dy > 0. { 1 } else { -1 };
         if self.magnify || e.modifiers.alt {
-            self.format = self.format.step(step);
+            // Wheel down follows the same order as Tab.
+            self.format = self.format.step(-step);
         } else if self.selected.is_none() {
             self.edge_candidate = None;
             self.targets
@@ -541,7 +559,36 @@ impl Editor {
         }
         cx.notify();
     }
+    fn confirm_picker(&mut self, picker: Picker, win: &mut Window, cx: &mut Context<Self>) {
+        if !self.load_desktop(win, cx) {
+            return;
+        }
+        match picker {
+            Picker::Ink(ink) => self.sample_ink(ink, cx),
+            Picker::Clipboard => {
+                if !self.area().contains(self.pointer) {
+                    self.notice = "请在图片内取色".into();
+                } else if let Err(e) = copy_text(self.value(), cx) {
+                    self.notice = format!("复制色值失败  {e}");
+                } else if self.selected.is_some() {
+                    // Keep in-progress crops and annotations. Never add a
+                    // screenshot to history for a clipboard-only operation.
+                    self.picker = None;
+                    self.magnify = false;
+                    self.notice = format!("已复制  {}", self.value());
+                } else {
+                    win.remove_window();
+                    return;
+                }
+                cx.notify();
+            }
+        }
+    }
     pub(super) fn back(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        if self.spec.pick_color {
+            win.remove_window();
+            return;
+        }
         if self.picker.take().is_some() {
             self.magnify = false;
         } else if self.panel.is_some() {
@@ -611,6 +658,16 @@ impl Editor {
         }
         self.hover.clear();
         self.notice.clear();
+        if name == "pick-color" && self.recording.is_none() {
+            self.close_panel(win, cx);
+            self.picker = Some(Picker::Clipboard);
+            self.nudge_origin = None;
+            self.pointer = self.view(win).to_source(win.mouse_position());
+            self.edge_candidate = None;
+            self.magnify = true;
+            cx.notify();
+            return;
+        }
         if name == "color"
             && matches!(
                 self.active_tool(),
@@ -1166,10 +1223,18 @@ impl Editor {
             }
             return;
         }
-        if let Some(ink) = self.picker {
+        if let Some(picker) = self.picker {
             match key {
                 "escape" => self.back(win, cx),
-                "enter" | "c" if !ctrl => self.sample_ink(ink, cx),
+                "enter" | "c" if !alt && (!ctrl || matches!(picker, Picker::Clipboard)) => {
+                    self.confirm_picker(picker, win, cx)
+                }
+                _ if !alt && !ctrl && matches!(picker, Picker::Clipboard) => {
+                    if let Ok(digit @ 0..=9) = key.parse::<usize>() {
+                        self.format = crate::color::FORMATS[(digit + 9) % 10];
+                        cx.notify();
+                    }
+                }
                 _ => {}
             }
             if !matches!(key, "left" | "right" | "up" | "down" | "tab") {
@@ -1323,6 +1388,9 @@ impl Editor {
                 };
                 if alt || self.magnify || self.selected.is_none() {
                     let area = self.area();
+                    if self.picker.is_some() {
+                        self.nudge_origin.get_or_insert(self.pointer);
+                    }
                     self.edge_candidate = None;
                     self.pointer = (
                         (self.pointer.0 + d.0).clamp(0, area.w - 1),

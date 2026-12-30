@@ -35,6 +35,8 @@ sudo apt install xvfb xauth openbox dbus-x11 xdotool xclip x11-utils imagemagick
 tests/run-x11.sh target/release/neko-pix editor-fast pin-mouse pin-flow pin-smooth auto-ocr
 ```
 
+用 `tests/run-x11.sh target/release/neko-pix pick-color gnome-pick-color` 验证主面板与截图取色、格式轮换、方向键微调、模板预览及复制后保留选区。GNOME 托盘入口还可用 `gnome-tray` 检查。
+
 用 `tests/run-x11.sh target/release/neko-pix gnome-pin-reorder gnome-drag-tools gnome-order toolbar-actions` 验证简略菜单默认值、直接拖动、改名与自定义按钮。前三项需 GNOME Shell，也可去掉 `gnome-` 前缀在 Openbox 下运行。
 
 在贴图上可用 `pin-compact`、`pin-compact-custom` 和 `gnome-pin-compact` 检查简略菜单的展开、键盘导航和命令执行。`gnome-pin-menu-long` 验证滚动列表与固定展开按钮，`gnomearm-compact` 使用 ARM64 安装环境测试切换和焦点。
