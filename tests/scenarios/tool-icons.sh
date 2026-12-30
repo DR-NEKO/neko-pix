@@ -11,37 +11,21 @@ click_tool(){
 grab_tool(){
     import -window "$1" "$results/$2.png"
 }
-# A private image keeps the top strip at the same location throughout
-# the timing assertion, without requesting any background recognition.
+# A private pin must also stay clear when OCR is unavailable.
 "$app" capture --rect 262,74,498,216 --private
 window_id '^截图 · NekoPix$' >/dev/null
 press 2 .6
 pin=$(window_id '^贴图 · NekoPix$')
-xdotool mousemove --window "$pin" 137 111 sleep .25
-grab_tool "$pin" pin
-xdotool mousemove --window "$pin" 445 22 sleep .08
-grab_tool "$pin" pin-early
-sleep .45
-grab_tool "$pin" pin-tip
-for name in pin pin-early pin-tip; do
-    convert "$results/$name.png" -crop 180x38+2+176 +repage "$results/$name-status.png"
-done
-compare -metric AE "$results/pin-status.png" "$results/pin-early-status.png" null: 2>"$results/early-diff"
-for name in pin-early pin-tip; do
-    convert "$results/$name.png" -crop 340x45+158+0 +repage "$results/$name-buttons.png"
-done
-compare -metric AE "$results/pin-early-buttons.png" "$results/pin-tip-buttons.png" null: 2>"$results/buttons-diff"
-if compare -metric AE "$results/pin-status.png" "$results/pin-tip-status.png" null: 2>"$results/tip-diff"; then
-    echo 'No delayed hint on the copy button' >&2
-    exit 1
-fi
-printf 'clipboard marker' |xclip -selection clipboard -i >"$results/marker.log" 2>&1
-click_tool "$pin" 445 22
-timeout 3 xclip -o -selection clipboard -t image/png >"$results/export.png"
-[[ $(image_size "$results/export.png") == 498x216 ]]
+xdotool mousemove 24 70 sleep .35
+grab_tool "$pin" idle
+hover_tool "$pin" 445 22
+grab_tool "$pin" hovered
+compare -metric AE "$results/idle.png" "$results/hovered.png" null: 2>"$results/hover.diff"
 click_tool "$pin" 475 22
-if xwininfo -id "$pin" >/dev/null 2>&1; then exit 1; fi
-echo 'OK  pin delayed hint, copy and close icons'
+copy_png export
+compare -metric AE "$results/idle.png" "$results/export.png" null: 2>"$results/export.diff"
+press Escape .45
+echo 'OK  no static pin toolbar, even in private mode'
 
 shot 265,409,926,322
 press l .9

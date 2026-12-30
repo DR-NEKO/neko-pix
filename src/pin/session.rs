@@ -65,6 +65,7 @@ pub fn all(cx: &App) -> Vec<WindowHandle<Pin>> {
         .collect()
 }
 pub fn toggle(cx: &mut App) {
+    super::menu::close(cx);
     let windows = all(cx);
     let show = !windows.iter().any(|w| w.read(cx).is_ok_and(|p| !p.hidden));
     for p in windows {
@@ -75,6 +76,7 @@ pub fn switch(name: String, cx: &mut App) {
     if !cx.global::<Groups>().names.contains(&name) {
         return;
     }
+    super::menu::close(cx);
     cx.global_mut::<Groups>().current = name.clone();
     for p in all(cx) {
         let _ = p.update(cx, |p, w, cx| p.visible(p.group == name, w, cx));

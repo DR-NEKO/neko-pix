@@ -57,18 +57,34 @@ PY
     check_cursor blank
     echo 'OK  XFixes confirms themed I-beam over glyphs only'
 fi
-# The word on the right would normally sit directly under the toolbar.
+# Hover the old control strip and the text. Neither may change a pixel.
+for spot in '446 18' '265 34' '405 95'; do
+    read -r sx sy <<<"$spot"
+    xdotool mousemove --window "$pin" "$sx" "$sy" sleep .6
+    import -window "$pin" "$results/hover-$sx.png"
+    compare -metric AE "$results/source.png" "$results/hover-$sx.png" null: 2>"$results/hover-$sx.diff"
+done
+echo 'OK  no toolbar or status badge when hovering text, blank space or the former control strip'
 xdotool mousemove --window "$pin" 265 34 sleep .25 click 1 sleep .25
-press ctrl+c
-wait_text digits '2048'
+copy_png click_on_text
+compare -metric AE "$results/source.png" "$results/click_on_text.png" null: 2>"$results/click.diff"
 xdotool mousemove --window "$pin" 405 95 click 1 sleep .35
-echo 'OK  first-line words remain clickable under the usual toolbar position'
+echo 'OK  single click on a word keeps Ctrl+C on the image'
 xdotool mousemove --window "$pin" 15 34 mousedown 1 sleep .14 mousemove --window "$pin" 323 35 sleep .16 mouseup 1 sleep .3
 import -window "$pin" "$results/selected.png"
 press ctrl+c
 wait_text english 'Edge Station 2048'
 echo 'OK  direct drag selection copies text without entering a mode'
 
+# Nothing below the selected line should change (no OCR action strip).
+for image in selected source; do
+    convert "$results/$image.png" -crop 498x75+0+71 +repage "$results/$image-bottom.png"
+done
+compare -metric AE "$results/source-bottom.png" "$results/selected-bottom.png" null: 2>"$results/bottom.diff"
+xdotool mousemove --window "$pin" 38 34 click 1 sleep .3
+copy_png deselected
+compare -metric AE "$results/source.png" "$results/deselected.png" null: 2>"$results/deselect.diff"
+echo 'OK  no OCR toolbar, clicking on text clears selection and copies the image'
 # A click on clear space clears selection. Drag from there and from the
 # border and verify the *window* moves in both cases.
 origin(){

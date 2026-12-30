@@ -310,16 +310,12 @@ impl Preferences {
             );
         }
         let more = crate::workflow::keys(&p.profiles);
-        for scope in [Scope::Pin, Scope::Editor] {
-            for (id, label, default) in scope.actions() {
-                let key = scope.binding(id, default, &p.shortcuts);
-                ensure!(
-                    key.is_empty() || (!keys.contains(&key) && !more.contains(&key)),
-                    "全局键 {} 与「{}」冲突",
-                    shortcuts::display(&key),
-                    label
-                );
-            }
+        let current = cx.global::<Core>();
+        if keys != current.keys
+            || more != current.flow_keys
+            || p.shortcuts != cx.global::<Prefs>().shortcuts
+        {
+            shortcuts::check_global(keys.iter().chain(&more), &p.shortcuts)?;
         }
         Ok(File {
             keys,

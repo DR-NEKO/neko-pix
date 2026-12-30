@@ -263,7 +263,14 @@ impl Home {
                     .to_ascii_lowercase()
                     .replace('+', "-")
             });
-            if let Err(error) = apply_keys(keys, cx.global_mut::<Core>()) {
+            let old = &cx.global::<Core>().keys;
+            let changed = keys.iter().filter(|key| !old.contains(key));
+            let result = crate::shortcuts::check_global(
+                changed,
+                &cx.global::<crate::prefs::Prefs>().shortcuts,
+            )
+            .and_then(|()| apply_keys(keys, cx.global_mut::<Core>()));
+            if let Err(error) = result {
                 self.message(None, error.to_string(), cx);
                 return;
             }

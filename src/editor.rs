@@ -129,6 +129,9 @@ pub struct Editor {
     // Pointer and selection at the start of a temporary Space-drag.
     pan: Option<(Pos, Rect)>,
     before_drag: Option<Rect>,
+    before_candidate: Option<Rect>,
+    // A copy or pin shortcut may precede ButtonRelease by one event.
+    on_release: Option<&'static str>,
     tool: Tool,
     style: Style,
     styles: std::collections::HashMap<Tool, Style>,
@@ -492,6 +495,8 @@ fn launch(
                 drag: None,
                 pan: None,
                 before_drag: None,
+                before_candidate: None,
+                on_release: None,
                 pointer,
                 tool: Tool::Move,
                 style: Style::default(),

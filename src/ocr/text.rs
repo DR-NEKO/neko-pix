@@ -20,6 +20,7 @@ pub struct TextMap {
     // Clicking selects a word. Once the pointer crosses a glyph boundary,
     // dragging back to the anchor must shrink the selection to one glyph.
     anchor: Option<(usize, bool)>,
+    pin_origin: Option<Pos>,
 }
 fn word_rect(w: &Word) -> Rect {
     let (x, y, width, height) = w.rect;
@@ -155,9 +156,6 @@ impl TextMap {
     pub fn hit(&self, p: Pos) -> Option<usize> {
         self.glyphs.iter().position(|g| g.rect.contains(p))
     }
-    pub(crate) fn intersects(&self, r: Rect) -> bool {
-        self.glyphs.iter().any(|g| g.rect.intersect(r).is_some())
-    }
     pub fn start(&mut self, p: Pos, double: bool) -> bool {
         self.clear();
         let Some(index) = self.hit(p) else {
@@ -187,6 +185,21 @@ impl TextMap {
         }
         true
     }
+    /// Single clicks on a pin target the image. Only a drag or a
+    /// deliberate double click selects text. The OCR editor keeps its
+    /// separate click-to-select-a-word behavior.
+    pub fn start_pin(&mut self, p: Pos, double: bool) -> bool {
+        if double {
+            return self.start(p, true);
+        }
+        self.clear();
+        let Some(index) = self.hit(p) else {
+            return false;
+        };
+        self.pin_origin = Some(p);
+        self.anchor = Some((index, true));
+        true
+    }
     pub fn dragging(&self) -> bool {
         self.anchor.is_some()
     }
@@ -194,6 +207,10 @@ impl TextMap {
         let Some((from, moved)) = self.anchor else {
             return;
         };
+        if self.pin_origin == Some((x, y)) {
+            return;
+        }
+        self.pin_origin = None;
         let to = self
             .hit((x, y))
             .or_else(|| {
@@ -215,10 +232,11 @@ impl TextMap {
         }
     }
     pub fn end(&mut self) {
+        self.pin_origin = None;
         self.anchor = None
     }
     pub fn clear(&mut self) {
-        self.anchor = None;
+        self.end();
         self.selection = None;
     }
     pub fn all(&mut self) {

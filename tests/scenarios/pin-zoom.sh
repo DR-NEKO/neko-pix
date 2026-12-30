@@ -58,15 +58,16 @@ copy_png icon
 press Escape .4
 echo 'OK  tiny source pixels, cursor anchor, wheel zoom and middle-button reset'
 
-# At 304 px a ten-icon bar would wrap its close button onto the image.
+# The old close icon must no longer block pixels on a small image.
 convert -size 304x96 xc:'#db3c29' "$results/narrow.png"
 open_image narrow
-xdotool mousemove --window "$pin" 102 73 sleep .35
+xdotool mousemove --window "$pin" 286 18 sleep .65
 import -window "$pin" "$results/narrow-hover.png"
-convert "$results/narrow-hover.png" -format '%[fx:p{283,54}.r>.78&&p{283,54}.g<.3]' info: | grep -qx 1
-xdotool mousemove --window "$pin" 286 18 click 1 sleep .45
-if xwininfo -id "$pin" >/dev/null 2>&1; then echo 'Close icon left the top row'; exit 1; fi
-echo 'OK  compact pin strip stays on one row and the close icon is reachable'
+compare -metric AE "$results/narrow.png" "$results/narrow-hover.png" null: 2>"$results/hover.diff"
+xdotool click 1 sleep .3
+xwininfo -id "$pin" >/dev/null
+press Escape .4
+echo 'OK  tiny pin has no toolbar and the former close area belongs to the image'
 
 read -r left top < <(xwininfo -id "$field" |awk '/Absolute upper-left X:/{x=$4} /Absolute upper-left Y:/{print x,$4}')
 shot "$((left+262)),$((top+74)),498,146"

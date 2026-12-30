@@ -1,6 +1,6 @@
 //! Dropping a job suppresses callbacks and tells the worker to stop the
 //! native OCR process. A replacement job never receives a previous result.
-use super::{Language, Layout, OcrResult, recognize_with, text::TextMap};
+use super::{Language, Layout, OcrResult, PIN_MIN_CONFIDENCE, recognize_filtered, text::TextMap};
 use crate::annotations::Annotations;
 use gpui::{Context, Task};
 use image::RgbaImage;
@@ -77,7 +77,14 @@ impl Job {
                     } else {
                         Arc::new(marks.render(&base))
                     };
-                    let result = recognize_with(&pixels, language, Layout::Block, &token).ok()?;
+                    let result = recognize_filtered(
+                        &pixels,
+                        language,
+                        Layout::Block,
+                        &token,
+                        Some(PIN_MIN_CONFIDENCE),
+                    )
+                    .ok()?;
                     // Bound retained glyph boxes for very dense, very long images.
                     // Explicit OCR is still available without this cache limit.
                     (result.text.len() <= 64 * 1024 && !token.load(Ordering::Acquire))
@@ -92,10 +99,35 @@ impl Job {
         }
     }
 
+    pub fn pin<T: 'static>(
+        image: Arc<RgbaImage>,
+        language: Language,
+        cx: &mut Context<T>,
+        complete: impl FnOnce(&mut T, anyhow::Result<OcrResult>, &mut Context<T>) + 'static,
+    ) -> Self {
+        Self::run(
+            image,
+            language,
+            Layout::Block,
+            Some(PIN_MIN_CONFIDENCE),
+            cx,
+            complete,
+        )
+    }
     pub fn start<T: 'static>(
         image: Arc<RgbaImage>,
         language: Language,
         layout: Layout,
+        cx: &mut Context<T>,
+        complete: impl FnOnce(&mut T, anyhow::Result<OcrResult>, &mut Context<T>) + 'static,
+    ) -> Self {
+        Self::run(image, language, layout, None, cx, complete)
+    }
+    fn run<T: 'static>(
+        image: Arc<RgbaImage>,
+        language: Language,
+        layout: Layout,
+        min_confidence: Option<f32>,
         cx: &mut Context<T>,
         complete: impl FnOnce(&mut T, anyhow::Result<OcrResult>, &mut Context<T>) + 'static,
     ) -> Self {
@@ -104,7 +136,9 @@ impl Job {
         let task = cx.spawn(async move |weak, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move { recognize_with(&image, language, layout, &token) })
+                .spawn(async move {
+                    recognize_filtered(&image, language, layout, &token, min_confidence)
+                })
                 .await;
             let _ = weak.update(cx, |s, cx| complete(s, result, cx));
         });

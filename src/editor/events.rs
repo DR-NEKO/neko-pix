@@ -224,6 +224,8 @@ impl Editor {
             return;
         }
         self.before_drag = self.selected;
+        self.before_candidate = self.selected.is_none().then(|| self.candidate());
+        self.on_release = None;
         self.pan = None;
         if let Some(i) = self.candidate_handle() {
             let r = self.candidate();
@@ -503,6 +505,9 @@ impl Editor {
             }
             self.hidden = false;
             cx.notify();
+            if let Some(action) = self.on_release.take() {
+                self.act(action, win, cx);
+            }
         }
     }
     pub(super) fn scroll(&mut self, e: &ScrollEvent, win: &mut Window, cx: &mut Context<Self>) {
@@ -561,6 +566,7 @@ impl Editor {
         cx.notify()
     }
     fn cancel_drag(&mut self) {
+        self.on_release = None;
         self.marks.cancel();
         self.pan = None;
         if matches!(
@@ -570,7 +576,10 @@ impl Editor {
             if let Some(r) = self.before_drag {
                 self.change_rect(r);
             } else if self.owner.is_none() && self.marks.is_empty() {
+                // The pointer may now be over a different window. Keep the
+                // original candidate until the next actual pointer move.
                 self.selected = None;
+                self.edge_candidate = self.before_candidate;
             }
         }
         self.dirty = true;
@@ -1184,6 +1193,15 @@ impl Editor {
             self.close_panel(win, cx);
             return;
         }
+        if e.is_held
+            && !matches!(
+                key,
+                "left" | "right" | "up" | "down" | "backspace" | "delete"
+            )
+            && !(ctrl && matches!(key, "z" | "y"))
+        {
+            return;
+        }
         if self.drag.is_some() {
             if key == "escape" {
                 self.cancel_drag();
@@ -1195,6 +1213,19 @@ impl Editor {
             {
                 self.pan = Some((self.pointer, r));
                 cx.notify();
+            } else if self.recording.is_none()
+                && self.spec.plan.is_none()
+                && !self.spec.joining
+                && matches!(
+                    self.drag,
+                    Some(Drag::Select(..) | Drag::Size(..) | Drag::Move(..))
+                )
+                && let Some(action @ ("copy" | "pin" | "pin-copy")) =
+                    crate::shortcuts::Scope::Editor.dispatch(k, cx.global::<Prefs>())
+            {
+                // Honor the final pointer position, including a last motion
+                // coalesced into ButtonRelease. Esc/right-click cancels both.
+                self.on_release = Some(action);
             }
             return;
         }

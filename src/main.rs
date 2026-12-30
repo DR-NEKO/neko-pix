@@ -386,7 +386,8 @@ fn command(cmd: Command, cx: &mut App) {
                 return;
             }
             cx.global_mut::<Core>().screenshot_pending = true;
-            let palette = launcher::suspend(cx) | workflow::hide_feedback(cx);
+            let palette =
+                launcher::suspend(cx) | workflow::hide_feedback(cx) | pin::prepare_capture(cx);
             let library = if let Some(w) = find_window::<library::Library>(cx) {
                 let _ = w.update(cx, |_, win, _| win.remove_window());
                 true

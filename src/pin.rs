@@ -4,6 +4,7 @@ mod live;
 mod menu;
 mod motion;
 mod outline;
+mod reduction;
 pub mod session;
 mod stream;
 mod viewport;
@@ -41,17 +42,45 @@ fn preview_for(doc: &Document, outline: &mut outline::Outline) -> Arc<RenderImag
     }
 }
 
-// Keep one row even at the boundary between full and compact toolbars.
-// Each button uses 28 px plus a 2 px gap, with 4 px of padding per side.
-fn tool_strip(width: f32) -> (usize, f32, f32) {
-    for count in [10, 4, 3, 2] {
-        let span = count as f32 * 30. + 6.;
-        let inset = if width >= 316. { 5. } else { 0. };
-        if span + inset * 2. <= width {
-            return (count, inset, span + inset);
+// All dimensions below are in logical pixels. Keep the badge clear of
+// the right-aligned scan button and the bottom movie controls.
+fn badge_width(width: f32, height: f32, movie: bool, scan: bool) -> Option<f32> {
+    let space = width - 10. - if scan { 40. } else { 0. };
+    (height >= if movie { 116. } else { 72. } && space >= 50.).then_some(space)
+}
+
+fn badge(text: String, width: f32) -> Div {
+    div()
+        .absolute()
+        .bg(rgba(0x14212dea))
+        .rounded(px(6.))
+        .text_color(rgb(WHITE))
+        .text_size(px(12.))
+        .line_height(px(16.))
+        .px(px(6.))
+        .py(px(3.))
+        .max_w(px(width))
+        .truncate()
+        .child(text)
+}
+
+// Redraw only pins with visible controls. Plain Ctrl+1 on a clean
+// desktop should never have to wait for an unrelated pin to repaint.
+pub fn prepare_capture(cx: &mut App) -> bool {
+    let mut changed = menu::close(cx);
+    for pin in session::all(cx) {
+        if pin.read(cx).is_ok_and(|p| {
+            !p.hidden
+                && (p.probe.found
+                    || p.reading.active()
+                    || (p.hovered
+                        && (!p.status.is_empty() || p.live.is_some() || p.movie.is_some())))
+        }) {
+            let _ = pin.update(cx, |_, _, cx| cx.notify());
+            changed = true;
         }
     }
-    (2, 0., 66.)
+    changed
 }
 
 pub struct Pin {
@@ -76,12 +105,15 @@ pub struct Pin {
     discard: bool,
     printing: bool,
     drag: Option<Drag>,
+    last_tap: Option<std::time::Instant>,
     center: viewport::Center,
     tile: Option<viewport::Tile>,
+    reduction: Option<reduction::Reduction>,
     ui_scale: f32,
     placed: bool,
     last_position: Pos,
-    tools: bool,
+    hovered: bool,
+    zoom_timer: Option<Task<()>>,
     pub status: String,
     tip: HoverHint,
     baseline: Option<Document>,
@@ -157,8 +189,21 @@ fn launch(
             session::fit(Rect::new(x, y, w, h), &screens, (sw, sh)),
         )
     };
-    let (_, r) = initial_bounds(1.);
-    let mut opts = options(at(r.x as f32, r.y as f32, r.w as f32, r.h as f32), false);
+    // X11 exposes the full root in logical pixels. Creating a physical-sized
+    // window as logical pixels briefly installs the wrong shape on HiDPI.
+    let scale = cx.primary_display().map_or(1., |screen| {
+        sw as f32 / f32::from(screen.bounds().size.width).max(1.)
+    });
+    let (_, r) = initial_bounds(scale);
+    let mut opts = options(
+        at(
+            r.x as f32 / scale,
+            r.y as f32 / scale,
+            r.w as f32 / scale,
+            r.h as f32 / scale,
+        ),
+        false,
+    );
     let composited = d.composited();
     if composited {
         opts.window_background = WindowBackgroundAppearance::Transparent
@@ -209,6 +254,9 @@ fn launch(
                 if let Some(tile) = p.tile.take() {
                     cx.drop_image(tile.texture, None);
                 }
+                if let Some(image) = p.reduction.take().and_then(|cache| cache.texture) {
+                    cx.drop_image(image, None);
+                }
                 cx.drop_image(p.preview.clone(), None);
                 if !p.discard && p.live.is_none() && !cx.global::<session::Groups>().quitting {
                     cx.global_mut::<History>().closed(&p.doc);
@@ -242,12 +290,15 @@ fn launch(
                 zoom,
                 center,
                 tile: None,
+                reduction: None,
                 placed: false,
                 discard: false,
                 drag: None,
+                last_tap: None,
                 ui_scale,
                 last_position: (bounds.x, bounds.y),
-                tools: false,
+                hovered: false,
+                zoom_timer: None,
                 status: String::new(),
                 tip: Default::default(),
                 baseline: None,
@@ -321,10 +372,12 @@ impl Pin {
             self.placed = false;
             self.reading = Default::default();
             self.clear_tile(win);
+            self.clear_reduction(win);
             self.drag = None;
+            self.last_tap = None;
         }
         self.visibility_movie(show);
-        self.tools = false;
+        self.hovered = false;
         self.tip.clear();
         if show {
             let (x, y) = self.last_position;
@@ -373,6 +426,7 @@ impl Pin {
     fn display(&mut self, doc: Document, win: &mut Window, cx: &mut Context<Self>) {
         let resize = doc.base.dimensions() != self.doc.base.dimensions();
         self.clear_tile(win);
+        self.clear_reduction(win);
         let preview = preview_for(&doc, &mut self.outline);
         let previous = std::mem::replace(&mut self.preview, preview);
         let _ = win.drop_image(previous);
@@ -437,6 +491,18 @@ impl Pin {
         self.thumbnail = None;
         self.move_to(position, zoom, cx);
         self.status = format!("{}%", (self.zoom * 100.).round() as i32);
+        let label = self.status.clone();
+        self.zoom_timer = Some(cx.spawn(async move |weak, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(1000))
+                .await;
+            let _ = weak.update(cx, |pin, cx| {
+                if pin.status == label {
+                    pin.status.clear();
+                    cx.notify();
+                }
+            });
+        }));
         cx.notify()
     }
     pub fn run(&mut self, key: &str, win: &mut Window, cx: &mut Context<Self>) {
@@ -482,7 +548,6 @@ impl Pin {
         }
         match key {
             "select-text" | "quick-text" => self.read_text(key == "quick-text", cx),
-            "text-copy" | "underline" | "highlight" => self.text_action(key, win, cx),
             "more" => menu::open(self, win, cx),
             "print" => {
                 if self.printing {
@@ -565,7 +630,11 @@ impl Pin {
                     .desktop
                     .above(id, self.above && !self.printing)
             }
-            "lock" => self.locked = !self.locked,
+            "lock" => {
+                self.locked = !self.locked;
+                self.drag = None;
+                self.last_tap = None;
+            }
             "through" if self.pass => self.release(win, cx),
             "through" => {
                 let d = &cx.global::<Core>().desktop;
@@ -573,7 +642,9 @@ impl Pin {
                 match d.pass_except_handle(id, (40. * sf) as u16, (32. * sf) as u16) {
                     Ok(()) => {
                         self.pass = true;
-                        self.tools = false;
+                        self.drag = None;
+                        self.last_tap = None;
+                        self.hovered = false;
                         d.opacity(id, 55);
                     }
                     Err(e) => self.status = format!("穿透失败 {e}"),
@@ -589,7 +660,7 @@ impl Pin {
             }
             "copy" => {
                 self.status = match copy_image_ref(&self.doc.flat(), cx) {
-                    Ok(()) => "已复制".into(),
+                    Ok(()) => String::new(),
                     Err(e) => e.to_string(),
                 }
             }
@@ -626,6 +697,75 @@ impl Pin {
         }
         cx.notify()
     }
+    fn drag_to(&mut self, at: Point<Pixels>, win: &Window, cx: &mut Context<Self>) {
+        let now = viewport::native(at, win);
+        match self.drag {
+            None => self.text_drag(at, win, cx),
+            Some(Drag::Pan((x, y), view)) => {
+                let center = view.shifted((now.0 - x, now.1 - y));
+                if self.center != center {
+                    self.center = center;
+                    self.last_tap = None;
+                    cx.notify()
+                }
+            }
+            Some(Drag::Window {
+                offset,
+                screen: (sw, sh),
+                ref mut previous,
+            }) => {
+                // A plain click must not follow any pointer motion that
+                // already happened after its button release.
+                if previous.is_none() && now == offset {
+                    return;
+                }
+                let desk = &cx.global::<Core>().desktop;
+                let (x, y) = desk.pointer();
+                let position = (
+                    (x - offset.0).clamp(0, (sw - 60).max(0)),
+                    (y - offset.1).clamp(0, (sh - 45).max(0)),
+                );
+                if previous.replace(position) == Some(position) {
+                    return;
+                }
+                self.last_tap = None;
+                self.last_position = position;
+                let size = win.viewport_size();
+                let sf = win.scale_factor();
+                desk.position(
+                    self.id,
+                    position.0,
+                    position.1,
+                    (f32::from(size.width) * sf).round() as u32,
+                    (f32::from(size.height) * sf).round() as u32,
+                );
+            }
+        }
+    }
+    fn finish_drag(&mut self, e: &MouseUpEvent, win: &mut Window, cx: &mut Context<Self>) {
+        // Motion events can be coalesced before the final button release.
+        self.drag_to(e.position, win, cx);
+        let tap = match self.drag.take() {
+            Some(Drag::Window { previous, .. }) => previous.is_none(),
+            Some(Drag::Pan(start, _)) => viewport::native(e.position, win) == start,
+            None => false,
+        };
+        self.end_text(cx);
+        // GPUI counts presses in local coordinates across windows. Moving
+        // a pin keeps the pointer at the same local position, so require two
+        // completed, stationary clicks on this pin before closing it.
+        let previous = self.last_tap.take();
+        if tap && !e.modifiers.shift && !self.locked && !self.pass {
+            if e.click_count >= 2
+                && previous.is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(500))
+            {
+                self.run("close", win, cx);
+                return;
+            }
+            self.last_tap = Some(std::time::Instant::now());
+        }
+        cx.notify();
+    }
     fn scroll(&mut self, e: &ScrollEvent, win: &mut Window, cx: &mut Context<Self>) {
         let amt = f32::from(e.delta.pixel_delta(px(18.)).y);
         if amt.abs() < 0.01 || self.pass {
@@ -654,6 +794,9 @@ impl Pin {
     }
     fn key(&mut self, e: &KeyDownEvent, win: &mut Window, cx: &mut Context<Self>) {
         let k = &e.keystroke;
+        if e.is_held && !matches!(k.key.as_str(), "[" | "]" | "left" | "right" | "up" | "down") {
+            return;
+        }
         if self.live_key(k, win, cx) || self.read_key(k, win, cx) || self.motion_key(k, cx) {
             return;
         }
@@ -692,19 +835,30 @@ impl Render for Pin {
         let sz = win.viewport_size();
         let scale = win.scale_factor();
         let view = self.viewport(win);
-        let (texture, frame) = self.pixels_for(view, win);
+        let reduced = if self.hidden {
+            None
+        } else {
+            self.reduced((view.image.w as u32, view.image.h as u32), win, cx)
+        };
+        let (texture, frame) = if let Some(texture) = reduced {
+            (texture, view.image)
+        } else {
+            self.pixels_for(view, win)
+        };
         let logical = |n: i32| px(n as f32 / scale);
-        // An occluding toolbar button consumes the image's hover hitbox.
-        // Showing tools based on that hitbox would remove the button from
-        // under the pointer and recreate it again on the following frame.
-        let inside = win.is_window_hovered() && !self.hidden && !self.pass;
-        if self.tools && !inside {
+        let capturing = cx.global::<Core>().screenshot_pending;
+        let inside = !capturing && win.is_window_hovered() && !self.hidden && !self.pass;
+        if self.hovered && !inside {
             self.status.clear();
             self.tip.clear();
         }
-        self.tools = inside;
+        self.hovered = inside;
         let hover = inside && self.drag.is_none();
-        let full = hover || self.reading.active() || self.drag.is_some();
+        let controls = self.live.is_some()
+            || self.movie.is_some()
+            || !self.status.is_empty()
+            || self.probe.found;
+        let full = !capturing && ((hover && controls) || self.drag.is_some());
         self.outline.apply(
             &cx.global::<Core>().desktop,
             self.id,
@@ -758,12 +912,13 @@ impl Render for Pin {
                         cx.listener(|s, e: &MouseDownEvent, w, cx| {
                             let view = s.viewport(w);
                             let pan = view.pannable() && !Self::edge(e.position, w.viewport_size());
+                            s.status.clear();
                             if !s.pass && s.text_down(e, w, cx) {
+                                s.last_tap = None;
                                 return;
                             }
-                            if e.click_count >= 2 && !e.modifiers.shift && !s.locked && !s.pass {
-                                s.run("close", w, cx);
-                                return;
+                            if e.modifiers.shift {
+                                s.last_tap = None;
                             }
                             if !s.locked && !s.pass {
                                 let start = viewport::native(e.position, w);
@@ -793,63 +948,17 @@ impl Render for Pin {
                         cx.listener(|s, _, w, cx| s.run("more", w, cx)),
                     ),
             )
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(|s, _, _, cx| {
-                    s.drag = None;
-                    s.end_text(cx);
-                    cx.notify()
-                }),
-            )
-            .on_mouse_up_out(
-                MouseButton::Left,
-                cx.listener(|s, _, _, cx| {
-                    s.drag = None;
-                    s.end_text(cx);
-                    cx.notify()
-                }),
-            )
+            .on_mouse_up(MouseButton::Left, cx.listener(Self::finish_drag))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::finish_drag))
             .child(crate::ui::grabbed_motion(cx.listener(
-                move |s, e: &MouseMoveEvent, w, cx| {
-                    if s.text_drag(e, w, cx) {
-                        return;
-                    }
-                    if let Some(Drag::Pan((x, y), view)) = s.drag {
-                        let now = viewport::native(e.position, w);
-                        let center = view.shifted((now.0 - x, now.1 - y));
-                        if s.center != center {
-                            s.center = center;
-                            cx.notify()
-                        }
-                    } else if let Some(Drag::Window {
-                        offset: (dx, dy),
-                        screen: (sw, sh),
-                        ref mut previous,
-                    }) = s.drag
-                    {
-                        let desk = &cx.global::<Core>().desktop;
-                        let (x, y) = desk.pointer();
-                        let position = (
-                            (x - dx).clamp(0, (sw - 60).max(0)),
-                            (y - dy).clamp(0, (sh - 45).max(0)),
-                        );
-                        if previous.replace(position) == Some(position) {
-                            return;
-                        }
-                        let sf = w.scale_factor();
-                        desk.position(
-                            s.id,
-                            position.0,
-                            position.1,
-                            (f32::from(sz.width) * sf) as u32,
-                            (f32::from(sz.height) * sf) as u32,
-                        )
-                    }
-                },
+                |s, e: &MouseMoveEvent, w, cx| s.drag_to(e.position, w, cx),
             )))
             .id("pin-body");
-        // Keep all image edges intact. Pin state is shown in the toolbar
-        // and context menu, never painted over the outer rows of pixels.
+        // A static pin stays unobstructed, including when hovered or
+        // waiting for OCR. Its commands live in the context menu.
+        if capturing {
+            return root;
+        }
         if self.pass {
             root = root.child(
                 row()
@@ -871,113 +980,34 @@ impl Render for Pin {
                     .on_click(cx.listener(|s, _, w, cx| s.release(w, cx))),
             )
         } else if self.reading.active() {
-            root = self.text_overlay(root, win, cx)
+            root = self.text_overlay(root, win)
         } else if hover {
-            let (count, shift, occupied) = tool_strip(f32::from(sz.width));
-            let below = !self.probe.found && self.toolbar_below(view, scale, occupied);
-            let mut bar = panel()
-                .occlude()
-                .absolute()
-                .map(|d| {
-                    if below {
-                        d.bottom(px(shift))
-                    } else {
-                        d.top(px(shift))
-                    }
-                })
-                .right(px(shift))
-                .p(px(3.))
-                .justify_end()
-                .max_w(sz.width);
-            for (key, selected) in [
-                ("pen", false),
-                ("ocr", false),
-                ("select-text", self.reading.active()),
-                ("pin", self.above),
-                ("lock", self.locked),
-                ("through", false),
-                ("save-as", false),
-                ("more", false),
-                ("copy", false),
-                ("close", false),
-            ] {
-                let key = if self.live.is_some() && key == "pen" {
-                    "still"
-                } else {
-                    key
-                };
-                if count < 10 && !matches!(key, "more" | "copy" | "close" | "pen" | "still") {
-                    continue;
-                }
-                if count < 4 && matches!(key, "pen" | "still") {
-                    continue;
-                }
-                if count < 3 && key == "copy" {
-                    continue;
-                }
-                bar = bar.child(
-                    action(
-                        key,
-                        match key {
-                            "select-text" => "text",
-                            "still" => "image",
-                            _ => key,
-                        },
-                        "",
-                        selected,
-                    )
-                    .on_hover(Self::hint_for(key, cx))
-                    .min_w(px(28.))
-                    .h(px(28.))
-                    .px(px(4.))
-                    .on_click(cx.listener(move |s, _, w, cx| s.run(key, w, cx))),
-                )
-            }
-            root = root.child(bar);
             if self.movie.is_some() {
                 root = root.child(self.player_bar(sz, cx));
             }
             if self.live.is_none()
-                && f32::from(sz.height) >= if self.movie.is_some() { 120. } else { 76. }
-                && (!self.tip().is_empty()
-                    || (!text_cursor
-                        && f32::from(sz.height) > 100.
-                        && (self.movie.is_none() || f32::from(sz.height) > 135.)))
+                && (!self.tip().is_empty() || !self.status.is_empty())
+                && let Some(width) = badge_width(
+                    sz.width.into(),
+                    sz.height.into(),
+                    self.movie.is_some(),
+                    self.probe.found && self.movie.is_none(),
+                )
             {
                 let tip = if !self.tip().is_empty() {
-                    menu::hint(self.tip(), cx)
-                } else if self.status.is_empty() {
-                    let state = if self.doc.meta.private {
-                        "  ·  私密"
-                    } else if self.locked {
-                        "  ·  已锁定"
+                    let hint = menu::hint(self.tip(), cx);
+                    if width < 136. {
+                        hint.split("  ").next().unwrap_or(&hint).to_owned()
                     } else {
-                        ""
-                    };
-                    format!("{}%{state}", (self.zoom * 100.).round() as i32)
+                        hint
+                    }
                 } else {
                     self.status.clone()
                 };
                 root = root.child(
-                    div()
-                        .absolute()
-                        .left(px(6.))
-                        .map(|d| {
-                            if below {
-                                d.top(px(6.))
-                            } else {
-                                d.bottom(px(if self.movie.is_some() { 48. } else { 6. }))
-                            }
-                        })
-                        .bg(rgba(0x14212dea))
-                        .rounded_md()
-                        .text_color(rgb(WHITE))
-                        .text_size(px(12.))
-                        .px_2()
-                        .py_1()
-                        .max_w(px((f32::from(sz.width) - 12.).max(42.)))
-                        .truncate()
-                        .child(tip),
+                    badge(tip, width)
+                        .left(px(5.))
+                        .bottom(px(if self.movie.is_some() { 48. } else { 5. })),
                 );
             }
         }
@@ -1009,5 +1039,22 @@ impl Render for Pin {
             )
         }
         root
+    }
+}
+
+#[cfg(test)]
+mod overlay_tests {
+    use super::{badge_width, dimensions};
+
+    #[test]
+    fn compact_status_fits_at_each_scale() {
+        for scale in [1., 1.5, 2.] {
+            let (_, w, h) = dimensions((24, 24), 1., (1920, 1080), scale);
+            let (width, height) = (w as f32 / scale, h as f32 / scale);
+            assert_eq!((width, height), (144., 96.));
+            assert_eq!(badge_width(width, height, false, false), Some(134.));
+            assert_eq!(badge_width(width, height, false, true), Some(94.));
+            assert!(badge_width(width, height, true, false).is_none());
+        }
     }
 }

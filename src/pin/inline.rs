@@ -3,7 +3,7 @@
 use super::*;
 use crate::{
     annotations::{Style, Tool},
-    ocr::{Job, Language, Layout, text::TextMap},
+    ocr::{Job, Language, text::TextMap},
 };
 
 struct EarlyDrag {
@@ -11,6 +11,11 @@ struct EarlyDrag {
     latest: Option<Pos>,
     double: bool,
     held: bool,
+}
+impl EarlyDrag {
+    fn selects(&self) -> bool {
+        self.double || self.latest.is_some_and(|end| self.begin != end)
+    }
 }
 #[derive(Default)]
 pub(super) struct Reading {
@@ -24,8 +29,6 @@ pub(super) struct Reading {
     quick: bool,
     job: Option<Job>,
     map: Option<TextMap>,
-    message: String,
-    dismiss: Option<Task<()>>,
 }
 impl Reading {
     pub(super) fn can_select(&self) -> bool {
@@ -59,29 +62,6 @@ impl Pin {
             self.viewport(win).pixel(viewport::native(at, win)),
             (r.w, r.h),
         )
-    }
-    /// Leave a clear first line for direct selection. The placement depends
-    /// on text boxes, never on the current cursor, so a button cannot escape
-    /// when the user tries to click it.
-    pub(super) fn toolbar_below(&self, view: View, scale: f32, width: f32) -> bool {
-        let Some(map) = &self.reading.map else {
-            return false;
-        };
-        let h = (42. * scale).ceil() as i32;
-        let left = (view.window.w - (width * scale).ceil() as i32).max(0);
-        let size = Rect::of(&self.doc.base);
-        let source = |p| self.effects.inverse(view.pixel(p), (size.w, size.h));
-        let covered = |y| {
-            let a = source((left, y));
-            let b = source((view.window.w - 1, y + h - 1));
-            map.intersects(Rect::new(
-                a.0.min(b.0),
-                a.1.min(b.1),
-                (a.0 - b.0).abs() + 1,
-                (a.1 - b.1).abs() + 1,
-            ))
-        };
-        view.window.h >= h * 2 && covered(0) && !covered(view.window.h - h)
     }
     fn automatic_language(&self, cx: &App) -> Option<Language> {
         let prefs = cx.global::<Prefs>();
@@ -153,7 +133,6 @@ impl Pin {
         }
         if !quick && self.reading.language == Some(lang) && self.reading.map.is_some() {
             self.reading.manual = true;
-            self.reading.message.clear();
             cx.notify();
             return;
         }
@@ -166,80 +145,70 @@ impl Pin {
         };
         let pixels = self.flat_source().flat();
         let fmt = cx.global::<Prefs>().quick_format;
-        self.reading.job = Some(Job::start(
-            pixels,
-            lang,
-            Layout::Block,
-            cx,
-            move |s, result, cx| {
-                s.reading.job = None;
-                match result {
-                    Err(e) => s.reading.message = e.to_string(),
-                    Ok(result) if quick => {
-                        s.reading.message = match crate::copy_text(fmt.apply(&result.text), cx) {
-                            Ok(_) => "已复制识别文字".to_string(),
-                            Err(e) => e.to_string(),
-                        };
+        self.reading.job = Some(Job::pin(pixels, lang, cx, move |s, result, cx| {
+            s.reading.job = None;
+            match result {
+                Err(e) => {
+                    if e.to_string() != crate::ocr::EMPTY {
+                        s.status = e.to_string();
                     }
-                    Ok(result) => {
-                        let mut map = TextMap::new(&result);
-                        if s.reading.select_all {
-                            map.all()
-                        } else if let Some(drag) = s.reading.early.take()
-                            && map.start(drag.begin, drag.double)
-                        {
-                            if let Some(last) = drag.latest {
-                                map.drag(last)
-                            }
-                            if !drag.held {
-                                map.end()
-                            }
+                }
+                Ok(result) if quick => {
+                    s.status = match crate::copy_text(fmt.apply(&result.text), cx) {
+                        Ok(_) => "已复制识别文字".to_string(),
+                        Err(e) => e.to_string(),
+                    };
+                }
+                Ok(result) => {
+                    let mut map = TextMap::new(&result);
+                    if s.reading.select_all {
+                        map.all()
+                    } else if let Some(drag) = s.reading.early.take()
+                        && map.start_pin(drag.begin, drag.double)
+                    {
+                        if let Some(last) = drag.latest {
+                            map.drag(last)
                         }
-                        if let Some((key, owner)) = s.reading.decoration.take() {
-                            let copy = s.reading.copy;
-                            cx.defer(move |cx| {
-                                let _ = owner.update(cx, |pin, w, cx| {
-                                    if pin
-                                        .reading
-                                        .map
-                                        .as_ref()
-                                        .and_then(TextMap::selected)
-                                        .is_none()
-                                    {
-                                        return;
-                                    }
-                                    pin.text_action(key, w, cx);
-                                    if copy && !pin.reading.active() {
-                                        pin.run("copy", w, cx)
-                                    }
-                                });
+                        if !drag.held {
+                            map.end()
+                        }
+                    }
+                    if let Some((key, owner)) = s.reading.decoration.take() {
+                        let copy = s.reading.copy;
+                        cx.defer(move |cx| {
+                            let _ = owner.update(cx, |pin, w, cx| {
+                                if pin
+                                    .reading
+                                    .map
+                                    .as_ref()
+                                    .and_then(TextMap::selected)
+                                    .is_none()
+                                {
+                                    return;
+                                }
+                                pin.text_action(key, w, cx);
+                                if copy && !pin.reading.active() {
+                                    pin.run("copy", w, cx)
+                                }
                             });
-                        } else if s.reading.copy
-                            && let Some(text) = map.selected()
-                        {
-                            s.reading.message = match crate::copy_text(text.to_owned(), cx) {
-                                Ok(()) => "已复制".into(),
-                                Err(e) => e.to_string(),
-                            };
-                        }
-                        s.reading.map = Some(map);
-                    }
-                }
-                if s.reading.map.is_none() {
-                    // Replacing Reading cancels this task as well as any outstanding job.
-                    s.reading.dismiss = Some(cx.spawn(async |this, cx| {
-                        cx.background_executor()
-                            .timer(std::time::Duration::from_secs(4))
-                            .await;
-                        let _ = this.update(cx, |pin, cx| {
-                            pin.reading = Reading::default();
-                            cx.notify()
                         });
-                    }));
+                    } else if s.reading.copy
+                        && let Some(text) = map.selected()
+                        && let Err(e) = crate::copy_text(text.to_owned(), cx)
+                    {
+                        s.status = e.to_string();
+                    }
+                    s.reading.map = Some(map);
                 }
-                cx.notify()
-            },
-        ));
+            }
+            if s.reading.map.is_none() {
+                s.reading = Reading {
+                    language: (!quick).then_some(lang),
+                    ..Default::default()
+                };
+            }
+            cx.notify()
+        }));
         cx.notify();
     }
     pub(super) fn text_down(
@@ -254,7 +223,7 @@ impl Pin {
         if event.modifiers.shift
             || (!self.reading.manual && Self::edge(event.position, w.viewport_size()))
         {
-            if !self.reading.manual && self.reading.selected() {
+            if self.reading.selected() {
                 self.reading.exit();
                 cx.notify();
             }
@@ -275,8 +244,7 @@ impl Pin {
             return true;
         }
         if let Some(map) = self.reading.map.as_mut() {
-            self.reading.message.clear();
-            let hit = map.start(p, event.click_count > 1);
+            let hit = map.start_pin(p, event.click_count > 1);
             cx.notify();
             if hit {
                 return true;
@@ -284,35 +252,20 @@ impl Pin {
         }
         self.reading.manual && event.click_count > 1
     }
-    pub(super) fn text_drag(
-        &mut self,
-        event: &MouseMoveEvent,
-        w: &Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
+    pub(super) fn text_drag(&mut self, at: Point<Pixels>, w: &Window, cx: &mut Context<Self>) {
+        // Called only for a held left button or its final release.
         if self.reading.job.is_some() && self.reading.early.as_ref().is_some_and(|d| d.held) {
-            let p = self.read_pos(event.position, w);
+            let p = self.read_pos(at, w);
             if let Some(d) = &mut self.reading.early {
-                d.held = event.pressed_button == Some(MouseButton::Left);
-                if d.held {
-                    d.latest = Some(p)
-                }
+                d.latest = Some(p);
             }
-            return true;
-        }
-        if !self.reading.map.as_ref().is_some_and(TextMap::dragging) {
-            return false;
-        }
-        let p = self.read_pos(event.position, w);
-        if let Some(map) = self.reading.map.as_mut() {
-            if event.pressed_button == Some(MouseButton::Left) {
-                map.drag(p)
-            } else {
-                map.end()
+        } else if self.reading.map.as_ref().is_some_and(TextMap::dragging) {
+            let p = self.read_pos(at, w);
+            if let Some(map) = self.reading.map.as_mut() {
+                map.drag(p);
             }
             cx.notify()
         }
-        true
     }
     pub(super) fn end_text(&mut self, cx: &mut Context<Self>) {
         if let Some(d) = &mut self.reading.early {
@@ -345,12 +298,12 @@ impl Pin {
                 }
                 if let Some(map) = &mut self.reading.map {
                     map.all();
-                    self.reading.message.clear()
                 }
             }
             "c" if k.modifiers.control && !k.modifiers.shift => {
                 if self.reading.job.is_some()
-                    && (self.reading.select_all || self.reading.early.is_some())
+                    && (self.reading.select_all
+                        || self.reading.early.as_ref().is_some_and(EarlyDrag::selects))
                 {
                     self.reading.copy = true
                 } else if self.reading.selected() {
@@ -362,7 +315,8 @@ impl Pin {
             "h" | "u"
                 if k.modifiers.control
                     && self.reading.job.is_some()
-                    && (self.reading.select_all || self.reading.early.is_some()) =>
+                    && (self.reading.select_all
+                        || self.reading.early.as_ref().is_some_and(EarlyDrag::selects)) =>
             {
                 if let Some(owner) = w.window_handle().downcast::<Pin>() {
                     self.reading.decoration = Some((
@@ -388,13 +342,10 @@ impl Pin {
             return;
         };
         if key == "text-copy" {
-            if let Some(text) = map.selected() {
-                self.reading.message = match crate::copy_text(text.into(), cx) {
-                    Ok(()) => "已复制".into(),
-                    Err(e) => e.to_string(),
-                }
-            } else {
-                self.reading.message = "拖选文字，或 Ctrl+A 全选".into()
+            if let Some(text) = map.selected()
+                && let Err(e) = crate::copy_text(text.into(), cx)
+            {
+                self.status = e.to_string();
             }
             cx.notify();
             return;
@@ -433,30 +384,16 @@ impl Pin {
         self.status = "已添加标注，按空格可编辑或撤销".into();
         cx.notify()
     }
-    pub(super) fn text_overlay(
-        &self,
-        mut root: Stateful<Div>,
-        w: &Window,
-        cx: &Context<Self>,
-    ) -> Stateful<Div> {
+    pub(super) fn text_overlay(&self, mut root: Stateful<Div>, w: &Window) -> Stateful<Div> {
         let size = Rect::of(&self.flat_source().base);
-        let view = w.viewport_size();
         let fit = self.viewport(w);
         let logical = |value: i32| px(value as f32 / w.scale_factor());
-        let mut top = false;
-        let mut selected = false;
-        let mut dragging = false;
         if let Some(map) = &self.reading.map {
-            selected = map.selected().is_some();
-            dragging = map.dragging();
             for r in map.boxes() {
                 let r = self.effects.project(r, (size.w, size.h));
                 let Some(rect) = fit.project(r).intersect(fit.window) else {
                     continue;
                 };
-                if logical(rect.y + rect.h) > view.height - px(38.) {
-                    top = true
-                }
                 root = root.child(
                     div()
                         .absolute()
@@ -470,96 +407,7 @@ impl Pin {
                 )
             }
         }
-        if dragging {
-            return root;
-        }
-        let wide = f32::from(view.width) > 298.;
-        let mut bar = panel()
-            .absolute()
-            .occlude()
-            .p(px(3.))
-            .right(px(4.))
-            .max_w(px((f32::from(view.width) - 8.).max(42.)))
-            .map(|d| if top { d.top(px(4.)) } else { d.bottom(px(4.)) });
-        let hint = match self.tip() {
-            "underline" => "划线  Ctrl+U",
-            "highlight" => "高亮  Ctrl+H",
-            "text-copy" => "复制文字  Ctrl+C",
-            "reading-exit" => "结束选字",
-            _ => "",
-        };
-        let message = if !hint.is_empty() && (wide || !selected) {
-            hint
-        } else if !self.reading.message.is_empty() {
-            self.reading.message.as_str()
-        } else if self.reading.job.is_some() {
-            if self.reading.decoration.is_some() {
-                if self.reading.copy {
-                    "识别后标注并复制图片…"
-                } else {
-                    "识别后标注所选文字…"
-                }
-            } else if self.reading.copy {
-                "识别后复制所选文字…"
-            } else if self.reading.select_all {
-                "识别后全选…"
-            } else if self.reading.early.is_some() {
-                "已记住选区，正在识别…"
-            } else {
-                "正在识别…"
-            }
-        } else {
-            ""
-        };
-        if !message.is_empty() && (wide || !selected) {
-            bar = bar.child(muted(message.to_string()).px(px(6.)).min_w_0().truncate())
-        }
-        if selected && !wide && !hint.is_empty() {
-            root = root.child(
-                div()
-                    .absolute()
-                    .right(px(5.))
-                    .map(|d| if top { d.bottom(px(5.)) } else { d.top(px(5.)) })
-                    .bg(rgba(0x14212dea))
-                    .rounded_md()
-                    .text_color(rgb(WHITE))
-                    .text_size(px(12.))
-                    .px_2()
-                    .py_1()
-                    .max_w(px((f32::from(view.width) - 10.).max(42.)))
-                    .truncate()
-                    .child(hint),
-            );
-        }
-        if selected {
-            for (key, icon) in [
-                ("underline", "underline"),
-                ("highlight", "highlight"),
-                ("text-copy", "copy"),
-            ] {
-                bar = bar.child(
-                    action(key, icon, "", key == "text-copy")
-                        .h(px(27.))
-                        .min_w(px(26.))
-                        .px(px(5.))
-                        .on_hover(Self::hint_for(key, cx))
-                        .on_click(cx.listener(move |s, _, w, cx| s.run(key, w, cx))),
-                )
-            }
-        }
-        root.child(
-            bar.child(
-                action("reading-exit", "close", "", false)
-                    .h(px(27.))
-                    .min_w(px(26.))
-                    .on_hover(Self::hint_for("reading-exit", cx))
-                    .on_click(cx.listener(|s, _, _, cx| {
-                        s.tip.clear();
-                        s.reading.exit();
-                        cx.notify()
-                    })),
-            ),
-        )
+        root
     }
 }
 
@@ -586,7 +434,16 @@ mod tests {
         assert!(!reading.active());
         assert!(!reading.map.as_mut().unwrap().start((12, 45), false));
         assert!(!reading.active());
-        assert!(reading.map.as_mut().unwrap().start((30, 20), false));
+        let map = reading.map.as_mut().unwrap();
+        assert!(map.start_pin((30, 20), false));
+        map.drag((30, 20));
+        map.end();
+        assert!(!reading.active());
+        let map = reading.map.as_mut().unwrap();
+        assert!(map.start_pin((30, 20), false));
+        map.drag((52, 20));
+        map.end();
+        assert_eq!(map.selected(), Some("设备"));
         assert!(reading.active() && reading.selected());
         reading.exit();
         assert!(!reading.active() && !reading.selected());

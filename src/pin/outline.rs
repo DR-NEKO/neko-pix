@@ -1,4 +1,5 @@
-//! X11 clips both the visible pin and its input to non-empty pixels. The
+//! Clip input to non-empty pixels. On non-composited desktops X11 also
+//! needs a bounding shape to show the holes in a transparent pin. The
 //! complete window is temporarily available while the user operates the tools.
 use super::viewport::View;
 use crate::xdesktop::Desktop;
@@ -115,6 +116,12 @@ impl Outline {
         handle: u16,
         composited: bool,
     ) {
+        // Pass-through owns the input shape until release. Restoring the
+        // normal shape here would make the whole pin intercept clicks.
+        if composited && handle > 0 {
+            self.drawn = None;
+            return;
+        }
         let visible = view.visible();
         let desired = ((self.alpha() || visible != view.window) && !full).then_some((view, handle));
         if self.drawn == Some(desired) {
@@ -147,9 +154,9 @@ impl Outline {
         let shape = desired
             .filter(|_| !self.strips.is_empty())
             .map(|_| self.strips.as_slice());
-        if let Err(e) = desk.outline(id, shape, 0) {
+        if let Err(e) = desk.pin_shape(id, shape, composited) {
             log::debug!("贴图边缘回退到矩形  {e}");
-            let _ = desk.outline(id, None, 0);
+            let _ = desk.pin_shape(id, None, composited);
         }
         if add_handle {
             self.strips.pop();

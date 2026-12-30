@@ -120,7 +120,7 @@ impl Scope {
             key.is_empty()
                 || !global
                     .iter()
-                    .any(|s| s.to_ascii_lowercase().replace('+', "-") == key),
+                    .any(|s| local_binding(s).as_ref() == Some(&key)),
             "与全局快捷键冲突，请换一个组合"
         );
         if key == default {
@@ -133,6 +133,45 @@ impl Scope {
         Ok(())
     }
 }
+// The global X11 parser accepts aliases, whitespace and arbitrary modifier
+// order. Compare the same combinations that the editor and pins will see.
+fn local_binding(input: &str) -> Option<String> {
+    let text = input.trim().to_ascii_lowercase();
+    let mut parts = text.split(['+', '-']).map(str::trim);
+    let mut stroke = Keystroke {
+        key: parts.next_back()?.to_owned(),
+        ..Default::default()
+    };
+    for part in parts {
+        match part {
+            "control" | "ctrl" => stroke.modifiers.control = true,
+            "alt" => stroke.modifiers.alt = true,
+            "shift" => stroke.modifiers.shift = true,
+            // Super combinations have no equivalent local shortcut.
+            _ => return None,
+        }
+    }
+    code(&stroke)
+}
+
+/// Called on edits only. Loading an older configuration should never reset
+/// preferences or remove an existing global shortcut.
+pub fn check_global<'a>(globals: impl Iterator<Item = &'a String>, map: &Map) -> Result<()> {
+    let keys: HashSet<_> = globals.filter_map(|key| local_binding(key)).collect();
+    for scope in [Scope::Pin, Scope::Editor] {
+        for (id, label, default) in scope.actions() {
+            let key = scope.binding(id, default, map);
+            ensure!(
+                !keys.contains(&key),
+                "全局键 {} 与「{}」冲突",
+                display(&key),
+                label
+            );
+        }
+    }
+    Ok(())
+}
+
 fn valid(key: &str) -> bool {
     let final_key = key.split('-').next_back().unwrap_or("");
     let modifier = key.strip_suffix(final_key).unwrap_or_default();
@@ -167,10 +206,20 @@ pub fn code(k: &Keystroke) -> Option<String> {
     if k.modifiers.alt {
         s.push_str("alt-")
     }
-    if k.modifiers.shift {
+    // On a US/Chinese XKB layout GPUI emits Shift+2 as "@" and
+    // consumes Shift. Both recording and dispatch use the same mapping.
+    let digit = match k.key.as_bytes() {
+        [symbol] => b")!@#$%^&*(".iter().position(|c| c == symbol),
+        _ => None,
+    };
+    if k.modifiers.shift || digit.is_some() {
         s.push_str("shift-")
     }
-    s.push_str(&k.key.to_ascii_lowercase());
+    if let Some(n) = digit {
+        s.push((b'0' + n as u8) as char);
+    } else {
+        s.push_str(&k.key.to_ascii_lowercase());
+    }
     valid(&s).then_some(s)
 }
 pub fn display(input: &str) -> String {
@@ -291,6 +340,41 @@ mod tests {
             assert_eq!(p.shortcuts["editor.pin"], binding);
         }
     }
+    #[test]
+    fn local_and_global_combinations_share_a_conflict_check() {
+        let mut p = Prefs::default();
+        for key in ["Control + c", "Shift+Ctrl+S", "Ctrl-K", "F10"] {
+            assert!(super::check_global([key.to_string()].iter(), &p.shortcuts).is_err());
+        }
+        assert!(super::check_global(["Super+C".to_string()].iter(), &p.shortcuts).is_ok());
+        assert!(
+            Scope::Pin
+                .assign(
+                    "lock",
+                    "ctrl-alt-8".into(),
+                    &mut p,
+                    &["Alt + Control + 8".into()]
+                )
+                .is_err()
+        );
+        Scope::Editor
+            .assign("pin", "shift-2".into(), &mut p, &[])
+            .unwrap();
+        let shifted = gpui::Keystroke {
+            key: "@".into(),
+            ..Default::default()
+        };
+        assert_eq!(Scope::Editor.dispatch(&shifted, &p), Some("pin"));
+        assert_eq!(
+            Scope::Editor.dispatch(&gpui::Keystroke::parse("2").unwrap(), &p),
+            None
+        );
+        assert_eq!(
+            super::code(&gpui::Keystroke::parse("ctrl-)").unwrap()).as_deref(),
+            Some("ctrl-shift-0")
+        );
+    }
+
     #[test]
     fn context_bindings_handle_conflicts_reset_and_disable() {
         let mut p = Prefs::default();

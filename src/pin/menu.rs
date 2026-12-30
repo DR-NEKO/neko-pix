@@ -62,17 +62,29 @@ struct Menu {
     original: bool,
     live: bool,
     confirm: bool,
+    cursor: Option<usize>,
+    scroll: ScrollHandle,
+}
+pub(super) fn close(cx: &mut App) -> bool {
+    if let Some(old) = crate::find_window::<Menu>(cx) {
+        return old.update(cx, |_, w, _| w.remove_window()).is_ok();
+    }
+    false
 }
 pub(super) fn open(s: &Pin, win: &Window, cx: &mut App) {
     let Some(owner) = win.window_handle().downcast::<Pin>() else {
         return;
     };
-    if let Some(old) = crate::find_window::<Menu>(cx) {
-        let _ = old.update(cx, |_, w, _| w.remove_window());
-    }
+    close(cx);
     let desk = &cx.global::<Core>().desktop;
-    let pointer = desk.pointer();
-    let area = desk.work_area();
+    let mut pointer = desk.pointer();
+    // With F10 the pointer can be on a different monitor.
+    if let Some(bounds) = desk.bounds(s.id)
+        && !bounds.contains(pointer)
+    {
+        pointer = (bounds.x + bounds.w / 2, bounds.y + bounds.h / 2);
+    }
+    let area = desk.work_area_at(pointer);
     let (sw, sh) = (area.w, area.h);
     let sf = win.scale_factor();
     let (width, height) = (414f32.min(sw as f32 / sf), 594f32.min(sh as f32 / sf - 4.));
@@ -141,6 +153,8 @@ pub(super) fn open(s: &Pin, win: &Window, cx: &mut App) {
                     original,
                     live,
                     confirm: false,
+                    cursor: None,
+                    scroll: ScrollHandle::new(),
                 }
             })
         },
@@ -153,6 +167,98 @@ pub(super) fn open(s: &Pin, win: &Window, cx: &mut App) {
     .detach()
 }
 impl Menu {
+    fn item(&self, (id, glyph, label, hint): Item) -> Item {
+        if self.live {
+            match id {
+                "original" => ("still", "image", "固定为图片", "P"),
+                "pen" => ("pen", "pen", "固定并编辑", "Space"),
+                "select-text" => ("select-text", "text", "固定后选字", "Y"),
+                "quick-text" => ("quick-text", "copy", "固定后提字", "Ctrl ⇧ X"),
+                _ => (id, glyph, label, hint),
+            }
+        } else {
+            (id, glyph, label, hint)
+        }
+    }
+    fn enabled(&self, id: &str, prefs: &Prefs) -> bool {
+        (!self.live || !matches!(id, "private" | "persist" | "original"))
+            && (id != "original" || self.original)
+            && (id != "persist" || (!self.selected.contains(&"private") && prefs.restore_pins))
+            && (!matches!(id, "minimize" | "normal") || !self.selected.contains(&"lock"))
+    }
+
+    fn key(&mut self, e: &KeyDownEvent, win: &mut Window, cx: &mut Context<Self>) {
+        let k = &e.keystroke;
+        if k.key == "escape" {
+            if self.confirm {
+                self.confirm = false;
+                cx.notify();
+            } else if !e.is_held {
+                self.dismiss(win, cx);
+            }
+            return;
+        }
+        if self.confirm {
+            return;
+        }
+        let prefs = cx.global::<Prefs>();
+        let step: isize = match k.key.as_str() {
+            "up" => -2,
+            "down" => 2,
+            "left" => -1,
+            "right" => 1,
+            "tab" if k.modifiers.shift => -1,
+            "tab" => 1,
+            _ => 0,
+        };
+        if step != 0 && !k.modifiers.control && !k.modifiers.alt && !k.modifiers.platform {
+            let mut index = self
+                .cursor
+                .map_or(if step < 0 { LIST.len() - 1 } else { 0 }, |n| {
+                    n.wrapping_add_signed(step)
+                });
+            // Preserve the column vertically. Skip actions disabled for this pin.
+            while index < LIST.len() {
+                if self.enabled(self.item(LIST[index]).0, prefs) {
+                    self.cursor = Some(index);
+                    let row = index / 2;
+                    let separators = [3, 8, 12].into_iter().filter(|i| *i <= row).count();
+                    self.scroll.scroll_to_item(row + separators);
+                    cx.notify();
+                    break;
+                }
+                index = index.wrapping_add_signed(step);
+            }
+            return;
+        }
+        if e.is_held {
+            return;
+        }
+        let op = match k.key.as_str() {
+            "enter" => self.cursor.map(|n| self.item(LIST[n]).0),
+            "menu" => Some("more"),
+            "[" => Some("minus"),
+            "]" => Some("plus"),
+            "p" if self.live
+                && k.modifiers == Modifiers::default()
+                && !prefs
+                    .shortcuts
+                    .iter()
+                    .any(|(id, key)| id.starts_with("pin.") && key == "p") =>
+            {
+                Some("still")
+            }
+            _ => crate::shortcuts::Scope::Pin.dispatch(k, prefs),
+        };
+        if let Some(id) = op {
+            if id == "more" {
+                self.dismiss(win, cx);
+            } else if self.enabled(id, prefs) {
+                self.send(id, win, cx);
+            }
+        }
+    }
+
     fn dismiss(&self, win: &mut Window, cx: &mut Context<Self>) {
         // Closing an override-redirect menu can leave X focus at the root.
         // Return keyboard shortcuts to the pin on an explicit dismissal.
@@ -193,11 +299,7 @@ impl Render for Menu {
             .shadow_none()
             .font_family(crate::ui::font(cx))
             .track_focus(&self.focus)
-            .on_key_down(cx.listener(|s, e: &KeyDownEvent, w, cx| {
-                if e.keystroke.key == "escape" {
-                    s.dismiss(w, cx)
-                }
-            }))
+            .on_key_down(cx.listener(Self::key))
             .child(
                 heading("layers", "贴图操作")
                     .pl(px(8.))
@@ -208,8 +310,24 @@ impl Render for Menu {
                     ),
             );
         if self.confirm {
-            return root.child(div().p(px(16.)).child("销毁这张贴图并从历史删除关联截图和选区？不会删除你另存的文件或清空系统剪贴板。"))
-    .child(row().justify_end().gap(px(6.)).child(action("cancel","","取消",false).on_click(cx.listener(|s,_,_,cx|{s.confirm=false;cx.notify()}))).child(action("destroy","trash","确认销毁",false).text_color(crate::ui::tone(0xbc4141)).on_click(cx.listener(|s,_,w,cx|s.send("destroy",w,cx)))));
+            let message =
+                "销毁这张贴图并从历史删除关联截图和选区？不会删除你另存的文件或清空系统剪贴板。";
+            return root.child(div().p(px(16.)).child(message)).child(
+                row()
+                    .justify_end()
+                    .gap(px(6.))
+                    .child(action("cancel", "", "取消", false).on_click(cx.listener(
+                        |s, _, _, cx| {
+                            s.confirm = false;
+                            cx.notify()
+                        },
+                    )))
+                    .child(
+                        action("destroy", "trash", "确认销毁", false)
+                            .text_color(crate::ui::tone(0xbc4141))
+                            .on_click(cx.listener(|s, _, w, cx| s.send("destroy", w, cx))),
+                    ),
+            );
         }
         let mut body = div()
             .id("options")
@@ -217,6 +335,12 @@ impl Render for Menu {
             .flex_col()
             .min_h_0()
             .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            .on_mouse_move(cx.listener(|s, _: &MouseMoveEvent, _, cx| {
+                if s.cursor.take().is_some() {
+                    cx.notify();
+                }
+            }))
             .gap(px(2.));
         for (i, pair) in LIST.chunks(2).enumerate() {
             if [3, 8, 12].contains(&i) {
@@ -231,22 +355,9 @@ impl Render for Menu {
             }
             let mut line = row().gap(px(5.)).flex_none();
             for &(id, glyph, label, hint) in pair {
-                let (id, glyph, label, hint) = if self.live {
-                    match id {
-                        "original" => ("still", "image", "固定为图片", "P"),
-                        "pen" => ("pen", "pen", "固定并编辑", "Space"),
-                        "select-text" => ("select-text", "text", "固定后选字", "Y"),
-                        "quick-text" => ("quick-text", "copy", "固定后提字", "Ctrl ⇧ X"),
-                        _ => (id, glyph, label, hint),
-                    }
-                } else {
-                    (id, glyph, label, hint)
-                };
-                let enabled = (!self.live || !matches!(id, "private" | "persist"))
-                    && (id != "original" || self.original)
-                    && (id != "persist"
-                        || (!self.selected.contains(&"private")
-                            && cx.global::<Prefs>().restore_pins));
+                let (id, glyph, label, hint) = self.item((id, glyph, label, hint));
+                let enabled = self.enabled(id, cx.global::<Prefs>());
+                let focused = self.cursor.is_some_and(|n| self.item(LIST[n]).0 == id);
                 let on = self.selected.contains(&id) && enabled;
                 let color = if id == "destroy" {
                     0xb84040
@@ -265,6 +376,11 @@ impl Render for Menu {
                         .gap(px(6.))
                         .text_color(crate::ui::tone(color))
                         .when(on, |d| d.bg(crate::ui::tone(GREEN)))
+                        .when(focused, |d| {
+                            d.bg(crate::ui::tone(HOVER))
+                                .border_1()
+                                .border_color(crate::ui::tone(TEAL))
+                        })
                         .child(icon(glyph, color, 16.))
                         .child(label)
                         .child(spacer())

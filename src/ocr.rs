@@ -45,13 +45,26 @@ pub enum Layout {
     Code,
 }
 
-const EMPTY: &str = "未识别到文字，请框选更清晰的文字区域后重试";
+pub(crate) const EMPTY: &str = "未识别到文字，请框选更清晰的文字区域后重试";
 const CANCELLED: &str = "已取消文字识别";
 pub fn recognize_with(
     image: &RgbaImage,
     language: Language,
     layout: Layout,
     cancel: &AtomicBool,
+) -> Result<OcrResult> {
+    recognize_filtered(image, language, layout, cancel, None)
+}
+
+// Pin selection must not intercept drags over low-confidence marks. Keep
+// the full evidence for redaction, explicit correction and CLI exports.
+const PIN_MIN_CONFIDENCE: f32 = 30.;
+fn recognize_filtered(
+    image: &RgbaImage,
+    language: Language,
+    layout: Layout,
+    cancel: &AtomicBool,
+    min_confidence: Option<f32>,
 ) -> Result<OcrResult> {
     let (w, h) = image.dimensions();
     crate::export::check_size(w, h)?;
@@ -62,10 +75,10 @@ pub fn recognize_with(
     for tile in &tiles {
         ensure!(!cancel.load(Ordering::Acquire), CANCELLED);
         if tile.area == Rect::of(image) {
-            return run_tile(image, &model, layout, cancel).and_then(nonempty);
+            return run_tile(image, &model, layout, cancel, min_confidence).and_then(nonempty);
         }
         let image = tile.area.crop(image);
-        let result = run_tile(&image, &model, layout, cancel)?;
+        let result = run_tile(&image, &model, layout, cancel, min_confidence)?;
         words.extend(result.words.into_iter().filter_map(|word| tile.own(word)));
         ensure!(words.len() <= 150_000, "单张文字过多，请分段识别");
     }
@@ -176,6 +189,7 @@ fn run_tile(
     model: &language::Spec,
     layout: Layout,
     cancel: &AtomicBool,
+    min_confidence: Option<f32>,
 ) -> Result<OcrResult> {
     let (pixels, scale) = prepare(image);
     ensure!(!cancel.load(Ordering::Acquire), CANCELLED);
@@ -227,6 +241,7 @@ fn run_tile(
         std::str::from_utf8(&tsv).context("识别结果不是有效的 UTF-8 文本")?,
         image.dimensions(),
         scale,
+        min_confidence,
     )
 }
 fn select_languages(listing: &str) -> Result<&'static str> {
@@ -394,9 +409,14 @@ fn needs_space(left: char, right: char) -> bool {
 
 #[cfg(test)]
 fn parse_tsv(tsv: &str, size: (u32, u32), scale: u32) -> Result<OcrResult> {
-    parse_rows(tsv, size, scale).and_then(nonempty)
+    parse_rows(tsv, size, scale, None).and_then(nonempty)
 }
-fn parse_rows(tsv: &str, size: (u32, u32), scale: u32) -> Result<OcrResult> {
+fn parse_rows(
+    tsv: &str,
+    size: (u32, u32),
+    scale: u32,
+    min_confidence: Option<f32>,
+) -> Result<OcrResult> {
     ensure!(
         tsv.starts_with("level\tpage_num\t"),
         "无法解析文字识别结果，请检查 Tesseract 的 TSV 支持"
@@ -410,6 +430,13 @@ fn parse_rows(tsv: &str, size: (u32, u32), scale: u32) -> Result<OcrResult> {
     for row in tsv.lines() {
         let fields: Vec<_> = row.splitn(12, '\t').collect();
         if fields.len() != 12 || fields[0] != "5" {
+            continue;
+        }
+        if let Some(min) = min_confidence
+            && !fields[10]
+                .parse::<f32>()
+                .is_ok_and(|score| (min..=100.).contains(&score))
+        {
             continue;
         }
         let word = fields[11].trim();
@@ -481,6 +508,34 @@ mod tests {
         assert_eq!(gray[(0, 0)][0], 255);
         assert!(gray[(BORDER + 10, BORDER + 8)][0] < 20);
         assert!(gray[(BORDER + 38, BORDER + 8)][0] > 240);
+    }
+
+    #[test]
+    fn pin_filters_before_building_text_and_hit_boxes() {
+        let header = "level\tpage_num\t\n";
+        let mut rows = header.to_owned();
+        for (i, score) in ["0", "29.99", "NaN", "-1", "bad", "101"].iter().enumerate() {
+            rows.push_str(&format!(
+                "5\t1\t1\t1\t1\t1\t{}\t16\t12\t18\t{score}\tnoise\n",
+                12 + i * 16
+            ));
+        }
+        let pin = |s: &str| parse_rows(s, (240, 80), 1, Some(PIN_MIN_CONFIDENCE)).unwrap();
+        assert!(nonempty(pin(&rows)).is_err());
+        rows.push_str("5\t1\t1\t1\t2\t1\t125\t16\t20\t18\t30.0\t真\n5\t1\t1\t1\t2\t2\t147\t16\t20\t18\t96.2\t实\n");
+        let words = pin(&rows);
+        assert_eq!(words.text, "真实");
+        assert_eq!(words.words[0].line, 0);
+        let mut map = text::TextMap::new(&words);
+        assert!(!map.start_pin((15, 12), false));
+        assert!(map.start_pin((125, 12), true));
+        assert_eq!(map.selected(), Some("真实"));
+        assert!(
+            parse_tsv(&rows, (240, 80), 1)
+                .unwrap()
+                .text
+                .contains("noise")
+        );
     }
 
     #[test]

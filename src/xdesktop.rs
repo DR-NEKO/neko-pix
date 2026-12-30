@@ -799,10 +799,12 @@ impl Desktop {
 impl Desktop {
     /// Respect panels and docks, then choose the monitor under the pointer.
     pub fn work_area(&self) -> crate::document::Rect {
+        self.work_area_at(self.pointer())
+    }
+    pub fn work_area_at(&self, cursor: (i32, i32)) -> crate::document::Rect {
         use crate::document::Rect;
         let (w, h) = self.size();
         let root = Rect::new(0, 0, w, h);
-        let cursor = self.pointer();
         let monitor = self
             .monitors()
             .into_iter()
@@ -958,23 +960,35 @@ impl Desktop {
             .is_some_and(|r| r.owner != x11rb::NONE)
     }
     pub fn outline(&self, id: u32, spans: Option<&[Rectangle]>, handle: u16) -> Result<()> {
+        self.window_shape(id, spans, handle, SK::BOUNDING)
+    }
+    pub fn pin_shape(&self, id: u32, spans: Option<&[Rectangle]>, composited: bool) -> Result<()> {
+        // On a composited desktop the ARGB surface defines the visual shape.
+        // A second, binary bounding mask cuts off antialiased edges, and
+        // Mutter can keep stale clips when the pointer enters a tiny pin.
+        self.window_shape(
+            id,
+            spans,
+            0,
+            if composited { SK::INPUT } else { SK::BOUNDING },
+        )
+    }
+    fn window_shape(
+        &self,
+        id: u32,
+        spans: Option<&[Rectangle]>,
+        handle: u16,
+        kind: SK,
+    ) -> Result<()> {
         if let Some(spans) = spans {
             self.conn
-                .shape_rectangles(
-                    SO::SET,
-                    SK::BOUNDING,
-                    ClipOrdering::UNSORTED,
-                    id,
-                    0,
-                    0,
-                    spans,
-                )?
+                .shape_rectangles(SO::SET, kind, ClipOrdering::UNSORTED, id, 0, 0, spans)?
                 .check()?;
             if handle != 0 {
                 self.conn
                     .shape_rectangles(
                         SO::UNION,
-                        SK::BOUNDING,
+                        kind,
                         ClipOrdering::UNSORTED,
                         id,
                         0,
@@ -990,7 +1004,7 @@ impl Desktop {
             }
         } else {
             self.conn
-                .shape_mask(SO::SET, SK::BOUNDING, id, 0, 0, x11rb::NONE)?
+                .shape_mask(SO::SET, kind, id, 0, 0, x11rb::NONE)?
                 .check()?;
         }
         Ok(())
